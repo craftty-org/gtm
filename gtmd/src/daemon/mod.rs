@@ -3575,7 +3575,8 @@ impl Daemon {
             if !cached.is_empty()
                 && let Ok(frame) = wire::encode(&cached)
             {
-                let write = tokio::time::timeout(Duration::from_secs(5), writer.write_all(&frame)).await;
+                let write =
+                    tokio::time::timeout(Duration::from_secs(5), writer.write_all(&frame)).await;
                 if !matches!(write, Ok(Ok(()))) {
                     return;
                 }
@@ -3591,7 +3592,8 @@ impl Daemon {
                                 continue;
                             }
                         };
-                        match tokio::time::timeout(Duration::from_secs(5), writer.write_all(&frame)).await
+                        match tokio::time::timeout(Duration::from_secs(5), writer.write_all(&frame))
+                            .await
                         {
                             Ok(Ok(())) => {}
                             Ok(Err(_)) | Err(_) => break,
