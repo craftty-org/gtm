@@ -43,13 +43,10 @@ impl App {
             transparent_pickers: self.transparent_pickers,
             reactive_theme: self.reactive_theme,
             reactive_theme_intensity: self.reactive_theme_intensity,
-            reactive_palette: self.reactive_palette.as_ref().map(|p| {
-                [
-                    to_hex(p.primary),
-                    to_hex(p.secondary),
-                    to_hex(p.tertiary),
-                ]
-            }),
+            reactive_palette: self
+                .reactive_palette
+                .as_ref()
+                .map(|p| [to_hex(p.primary), to_hex(p.secondary), to_hex(p.tertiary)]),
             footer_preset_name: self
                 .footer_presets
                 .get(self.footer_preset)

@@ -283,12 +283,20 @@ pub(crate) fn clean_ts_label(s: &str) -> String {
         if bytes[i] == b'&' && i + 2 < bytes.len() && bytes[i + 1] == b'#' {
             let mut j = i + 2;
             let hex = j < bytes.len() && (bytes[j] == b'x' || bytes[j] == b'X');
-            if hex { j += 1; }
+            if hex {
+                j += 1;
+            }
             let start = j;
-            while j < bytes.len() && bytes[j].is_ascii_alphanumeric() { j += 1; }
+            while j < bytes.len() && bytes[j].is_ascii_alphanumeric() {
+                j += 1;
+            }
             if j > start && j < bytes.len() && bytes[j] == b';' {
                 let num = std::str::from_utf8(&bytes[start..j]).unwrap_or("");
-                let code = if hex { u32::from_str_radix(num, 16).ok() } else { num.parse::<u32>().ok() };
+                let code = if hex {
+                    u32::from_str_radix(num, 16).ok()
+                } else {
+                    num.parse::<u32>().ok()
+                };
                 if let Some(ch) = code.and_then(char::from_u32) {
                     decoded.push(ch);
                     i = j + 1;

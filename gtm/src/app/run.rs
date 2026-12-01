@@ -306,9 +306,14 @@ impl App {
             let d = if self.state.duration > 0.0 {
                 self.state.duration
             } else {
-                self.state.current_track.as_ref().map(|t| t.duration).unwrap_or(0.0)
+                self.state
+                    .current_track
+                    .as_ref()
+                    .map(|t| t.duration)
+                    .unwrap_or(0.0)
             };
-            self.progress_smoother.reset(if d > 0.0 { raw / d } else { 0.0 });
+            self.progress_smoother
+                .reset(if d > 0.0 { raw / d } else { 0.0 });
             if restarted || track_differs {
                 self.request_full_sync();
             }
@@ -461,7 +466,12 @@ impl App {
         while tokio::time::Instant::now() < init_deadline {
             for ev in self.client.drain().await {
                 self.state.apply_event(&ev);
-                if let DaemonEvent::ReactivePalette { primary, secondary, tertiary } = &ev {
+                if let DaemonEvent::ReactivePalette {
+                    primary,
+                    secondary,
+                    tertiary,
+                } = &ev
+                {
                     self.take_palette(primary, secondary, tertiary);
                 }
             }
@@ -536,7 +546,12 @@ impl App {
         }
         for ev in self.client.drain().await {
             self.state.apply_event(&ev);
-            if let DaemonEvent::ReactivePalette { primary, secondary, tertiary } = &ev {
+            if let DaemonEvent::ReactivePalette {
+                primary,
+                secondary,
+                tertiary,
+            } = &ev
+            {
                 self.take_palette(primary, secondary, tertiary);
             }
         }
@@ -1202,7 +1217,9 @@ impl App {
                                         .iter()
                                         .map(|t| crate::shared::podcast::PodcastTimestamp {
                                             secs: t.secs,
-                                            label: crate::providers::podcast::app::clean_ts_label(&t.label),
+                                            label: crate::providers::podcast::app::clean_ts_label(
+                                                &t.label,
+                                            ),
                                         })
                                         .collect();
                                     self.podcast.timestamps_title =

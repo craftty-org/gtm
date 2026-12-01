@@ -50,7 +50,10 @@ impl Podcast {
         Ok(DaemonRes::PodcastFeedsRes { feeds: vec![feed] })
     }
 
-    pub async fn remove_feed(inner: &Arc<DaemonInner>, feed_id: &str) -> Result<DaemonRes, CoreError> {
+    pub async fn remove_feed(
+        inner: &Arc<DaemonInner>,
+        feed_id: &str,
+    ) -> Result<DaemonRes, CoreError> {
         inner
             .podcast
             .lock()
@@ -375,7 +378,7 @@ pub(crate) fn prefetch_feed_art(inner: Arc<DaemonInner>, feed_id: String) {
         for url in urls {
             let cached = {
                 let cache = inner.cover_cache().await;
-                cache.as_ref().and_then(|_| None::<()>);
+                cache.as_ref().and(None::<()>);
                 if let Some(c) = cache.as_ref() {
                     c.get_url_cached(&url).await.is_some()
                 } else {
@@ -385,8 +388,12 @@ pub(crate) fn prefetch_feed_art(inner: Arc<DaemonInner>, feed_id: String) {
             if cached {
                 continue;
             }
-            let Ok(resp) = client.get(&url).send().await else { continue };
-            let Ok(bytes) = resp.bytes().await else { continue };
+            let Ok(resp) = client.get(&url).send().await else {
+                continue;
+            };
+            let Ok(bytes) = resp.bytes().await else {
+                continue;
+            };
             let bytes = bytes.to_vec();
             let cache = inner.cover_cache().await;
             if let Some(c) = cache.as_ref() {
