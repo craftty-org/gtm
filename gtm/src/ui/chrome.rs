@@ -1773,7 +1773,7 @@ impl Render {
             // One arm for the three grouped lists. They differ only in the row
             // set and the noun under the count, both of which the filter names,
             // and they render identically otherwise.
-            let groups = app.library_groups();
+            let groups = app.group_rows();
             let total_len = groups.len();
             let sel = app.list_pos().min(total_len.saturating_sub(1));
             let st_line = format!(

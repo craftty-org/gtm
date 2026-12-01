@@ -362,9 +362,10 @@ pub fn folder_name(path: &str) -> String {
 pub fn no_image_protocol() -> bool {
     std::env::var("NVIM").is_ok() || std::env::var("ZELLIJ").is_ok()
 }
-/// Generation-keyed cache for one `unique_*` category scan: the cached
-/// rows are valid only for the `tracks_cache_gen` that produced them.
-type CachedCategories = std::sync::Mutex<Option<(u64, Vec<(String, usize)>)>>;
+/// Generation-keyed cache for one `unique_*` category scan.
+type CacheGeneration = (u64, u64);
+type CachedCategories =
+    std::sync::Mutex<Option<(CacheGeneration, std::sync::Arc<[(String, usize)]>)>>;
 pub struct App {
     pub theme: AppTheme,
     pub themes: Vec<ThemeEntry>,
@@ -488,9 +489,10 @@ pub struct App {
     pub settings_pane_focus: bool,
     pub settings_option: usize,
     pub tracks_cache: Vec<TrackInfo>,
-    /// Generation bumped on every wholesale `tracks_cache` replacement; keys
-    /// the `unique_*` caches below so per-frame renders don't rebuild maps.
+    /// Generation bumped on every wholesale local track-cache replacement.
     pub(crate) tracks_cache_gen: u64,
+    /// Generation bumped whenever the synced playlist union is rebuilt.
+    pub(crate) playlist_tracks_gen: u64,
     pub(crate) cached_albums: CachedCategories,
     pub(crate) cached_artists: CachedCategories,
     pub(crate) cached_genres: CachedCategories,
@@ -1575,6 +1577,7 @@ impl App {
             settings_option: 0,
             tracks_cache: Vec::new(),
             tracks_cache_gen: 0,
+            playlist_tracks_gen: 0,
             cached_albums: std::sync::Mutex::new(None),
             cached_artists: std::sync::Mutex::new(None),
             cached_genres: std::sync::Mutex::new(None),
@@ -2076,17 +2079,26 @@ impl App {
     /// line and the drill-down all need the same list, and the filter is the
     /// only thing that decides which one it is.
     pub fn library_groups(&self) -> Vec<(String, usize)> {
-        self.library_groups_of(self.library_filter)
+        self.group_rows().to_vec()
     }
 
     /// The grouped rows of one filter, whatever filter is on screen.
     pub fn library_groups_of(&self, filter: LibraryFilter) -> Vec<(String, usize)> {
+        self.group_rows_of(filter).to_vec()
+    }
+
+    /// Shared grouped rows for internal render and lookup paths.
+    pub(crate) fn group_rows(&self) -> std::sync::Arc<[(String, usize)]> {
+        self.group_rows_of(self.library_filter)
+    }
+
+    pub(crate) fn group_rows_of(&self, filter: LibraryFilter) -> std::sync::Arc<[(String, usize)]> {
         match filter {
-            LibraryFilter::Tracks => Vec::new(),
-            LibraryFilter::Albums => self.unique_albums(),
-            LibraryFilter::Artists => self.unique_artists(),
-            LibraryFilter::Genres => self.unique_genres(),
-            LibraryFilter::Folders => self.unique_folders(),
+            LibraryFilter::Tracks => std::sync::Arc::from(Vec::new()),
+            LibraryFilter::Albums => self.albums_cached(),
+            LibraryFilter::Artists => self.artists_cached(),
+            LibraryFilter::Genres => self.genres_cached(),
+            LibraryFilter::Folders => self.folders_cached(),
         }
     }
 

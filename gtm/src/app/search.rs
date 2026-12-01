@@ -367,6 +367,7 @@ impl App {
             }
         }
         self.playlist_tracks = out;
+        self.playlist_tracks_gen = self.playlist_tracks_gen.wrapping_add(1);
     }
 
     /// Every track the Library view's Tracks list shows, local and remote.
@@ -379,7 +380,7 @@ impl App {
         self.tracks_cache
             .iter()
             .chain(self.playlist_union().iter())
-            .filter(|t| !t.path.is_empty() && seen.insert(t.path.clone()))
+            .filter(|t| !t.path.is_empty() && seen.insert(t.path.as_str()))
             .collect()
     }
 
@@ -566,7 +567,7 @@ impl App {
 
     pub(crate) fn motion_row_ids(&self) -> Option<Vec<i64>> {
         if self.library_category == LIB_ALL && self.browse_detail.is_none() {
-            let groups = self.library_groups();
+            let groups = self.group_rows();
             let (name, _) = groups.get(self.list_pos())?;
             let filter = self.library_filter;
             return Some(
@@ -688,6 +689,10 @@ impl App {
     /// Albums silently dropped every remote track: the list you were looking at
     /// one keypress earlier.
     pub fn unique_albums(&self) -> Vec<(String, usize)> {
+        self.albums_cached().to_vec()
+    }
+
+    pub(crate) fn albums_cached(&self) -> std::sync::Arc<[(String, usize)]> {
         self.grouped_by("album")
     }
 
@@ -696,7 +701,7 @@ impl App {
     /// One implementation for the tag groupings because they differ only in
     /// which field they read, and four hand-written ones is how the albums and
     /// artists lists came to disagree about what a track is.
-    fn grouped_by(&self, field: &str) -> Vec<(String, usize)> {
+    fn grouped_by(&self, field: &str) -> std::sync::Arc<[(String, usize)]> {
         let cache = match field {
             "album" => &self.cached_albums,
             "artist" => &self.cached_artists,
@@ -708,7 +713,7 @@ impl App {
             && let Some((cached_gen, cached)) = guard.as_ref()
             && *cached_gen == generation
         {
-            return cached.clone();
+            return std::sync::Arc::clone(cached);
         }
         let mut counts: std::collections::BTreeMap<String, usize> =
             std::collections::BTreeMap::new();
@@ -729,24 +734,21 @@ impl App {
             };
             *counts.entry(key).or_insert(0) += 1;
         }
-        let out: Vec<(String, usize)> = counts.into_iter().collect();
+        let out: std::sync::Arc<[(String, usize)]> =
+            std::sync::Arc::from(counts.into_iter().collect::<Vec<_>>());
         if let Ok(mut guard) = cache.lock() {
-            *guard = Some((generation, out.clone()));
+            *guard = Some((generation, std::sync::Arc::clone(&out)));
         }
         out
     }
 
     /// Generation the grouped-row caches are valid for.
     ///
-    /// `tracks_cache_gen` alone is not enough now that the groupings read
-    /// `library_tracks()`: a playlist sync changes the union without replacing
-    /// `tracks_cache`, so a cached album list outlived the rows it counted and
-    /// the counts went stale until the next scan. Folding the union's own length
-    /// in makes a change to either half invalidate them.
-    pub(crate) fn library_gen(&self) -> u64 {
-        self.tracks_cache_gen
-            .wrapping_mul(1_000_003)
-            .wrapping_add(self.playlist_tracks.len() as u64)
+    /// Both generations matter because the grouped rows combine the local
+    /// library and the synced playlist union. Length is not an identity: a
+    /// playlist can replace tracks without changing the number of rows.
+    pub(crate) fn library_gen(&self) -> (u64, u64) {
+        (self.tracks_cache_gen, self.playlist_tracks_gen)
     }
 
     /// Length of the list currently visible in the library right pane,
@@ -770,7 +772,7 @@ impl App {
         }
         if self.library_category == LIB_ALL && !matches!(self.library_filter, LibraryFilter::Tracks)
         {
-            return self.library_groups().len();
+            return self.group_rows().len();
         }
         match self.library_category {
             LIB_PLAYLISTS if !self.playlist_open => PlaylistGroup::ALL.len(),
@@ -998,7 +1000,7 @@ impl App {
         }
 
         let name = self
-            .library_groups()
+            .group_rows()
             .get(self.list_pos())
             .map_or_else(String::new, |(n, _)| n.clone());
         let (title, artist, album, genre, year, track_num) = match self.library_filter {
@@ -1084,10 +1086,18 @@ impl App {
 
     /// Unique artist names with track counts, sorted by artist.
     pub fn unique_artists(&self) -> Vec<(String, usize)> {
+        self.artists_cached().to_vec()
+    }
+
+    pub(crate) fn artists_cached(&self) -> std::sync::Arc<[(String, usize)]> {
         self.grouped_by("artist")
     }
 
     pub fn unique_genres(&self) -> Vec<(String, usize)> {
+        self.genres_cached().to_vec()
+    }
+
+    pub(crate) fn genres_cached(&self) -> std::sync::Arc<[(String, usize)]> {
         self.grouped_by("genre")
     }
 
@@ -1101,7 +1111,7 @@ impl App {
     /// group row.
     pub fn group_representative(&self, pos: usize) -> Option<&TrackInfo> {
         let filter = self.library_filter;
-        let name = self.library_groups_of(filter).get(pos)?.0.clone();
+        let name = self.group_rows_of(filter).get(pos)?.0.clone();
         let mut rows = self
             .library_tracks()
             .into_iter()
@@ -1158,11 +1168,15 @@ impl App {
     /// track under a "spotify:track:..." pseudo-folder. Folders is a view of the
     /// filesystem, and the filesystem is the local library.
     pub fn unique_folders(&self) -> Vec<(String, usize)> {
+        self.folders_cached().to_vec()
+    }
+
+    pub(crate) fn folders_cached(&self) -> std::sync::Arc<[(String, usize)]> {
         if let Ok(guard) = self.cached_folders.lock()
             && let Some((cached_gen, cached)) = guard.as_ref()
-            && *cached_gen == self.tracks_cache_gen
+            && *cached_gen == (self.tracks_cache_gen, 0)
         {
-            return cached.clone();
+            return std::sync::Arc::clone(cached);
         }
         let mut folders: std::collections::BTreeMap<String, usize> =
             std::collections::BTreeMap::new();
@@ -1170,9 +1184,10 @@ impl App {
             let dir = folder_dir(&t.path);
             *folders.entry(dir).or_insert(0) += 1;
         }
-        let out: Vec<(String, usize)> = folders.into_iter().collect();
+        let out: std::sync::Arc<[(String, usize)]> =
+            std::sync::Arc::from(folders.into_iter().collect::<Vec<_>>());
         if let Ok(mut guard) = self.cached_folders.lock() {
-            *guard = Some((self.tracks_cache_gen, out.clone()));
+            *guard = Some(((self.tracks_cache_gen, 0), std::sync::Arc::clone(&out)));
         }
         out
     }
