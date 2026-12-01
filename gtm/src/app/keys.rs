@@ -749,7 +749,7 @@ impl App {
                             // one the multiselect and edit paths already use.
                             LIB_ALL if !matches!(self.library_filter, LibraryFilter::Tracks) => {
                                 let label = self
-                                    .library_groups()
+                                    .group_rows()
                                     .get(self.list_pos())
                                     .map_or_else(String::new, |(n, _)| n.clone());
                                 (self.motion_row_ids().unwrap_or_default(), label, Vec::new())
@@ -1189,7 +1189,7 @@ impl App {
                                 // grouped lists, and drilling into a row is the
                                 // same act in all three: name the group, then show
                                 // its tracks.
-                                let groups = self.library_groups();
+                                let groups = self.group_rows();
                                 let pos = self.list_pos();
                                 if let Some((name, _)) = groups.get(pos) {
                                     self.browse_detail = Some(name.clone());

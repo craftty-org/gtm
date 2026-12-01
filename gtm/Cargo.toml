@@ -50,10 +50,8 @@ toml = "0.8"
 libc = "0.2"
 webbrowser = "1"
 chrono = { version = "0.4", features = ["serde"] }
-rpassword = "7"
 rmp-serde = "1"
 thiserror = "2"
-uuid = { version = "1", features = ["v4", "serde"] }
 async-trait = "0.1"
 keyring = "3"
 dirs = "5"
@@ -63,23 +61,10 @@ symphonia-adapter-libopus = "0.3"
 fundsp = { version = "0.23", default-features = false, features = ["std"] }
 rustfft = "6"
 log = "0.4"
-rusqlite = { version = "0.31", features = ["bundled"] }
 tokio-util = "0.7"
 futures = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "blocking", "rustls-tls-native-roots"] }
-urlencoding = "2"
-regex = "1"
-md5 = "0.8"
-rspotify = { version = "0.16.1", default-features = false, features = ["client-reqwest", "reqwest-rustls-tls"] }
-librespot-core = { version = "0.8", default-features = false, features = ["rustls-tls-native-roots"] }
-librespot-playback = { version = "0.8", default-features = false, features = ["rustls-tls-native-roots"] }
-sha2 = "0.10"
-walkdir = "2"
-quick-xml = "0.38"
-lofty = "0.24"
 lru = "0.12"
-hex = "0.4"
-fastrand = "2"
 getrandom = "0.2"
 zbus = { version = "4", features = ["tokio"], optional = true }
 zvariant = { version = "4", optional = true }

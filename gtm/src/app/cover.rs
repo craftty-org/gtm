@@ -947,7 +947,7 @@ impl App {
     /// Read from the same helpers the row view reads, so the two cannot drift:
     /// a grid cell is an album, an artist or a genre because its row was one.
     pub fn grid_labels(&self) -> Vec<String> {
-        self.library_groups().into_iter().map(|(n, _)| n).collect()
+        self.group_rows().iter().map(|(n, _)| n.clone()).collect()
     }
 
     /// Whether the Library filter on screen is one of the grouped lists the

@@ -108,7 +108,7 @@ pub(crate) fn library_stats_line(app: &App) -> String {
     // of forty genres — a count of the wrong list, sitting under the one thing
     // on screen that says how many there actually are.
     if app.library_category == LIB_ALL && !matches!(app.library_filter, LibraryFilter::Tracks) {
-        let n = app.library_groups().len();
+        let n = app.group_rows().len();
         return format!(
             " {} {} ",
             n,
@@ -245,7 +245,7 @@ pub(crate) fn track_info_fields(app: &App) -> Option<TrackInfoFields> {
             })
         }
         TrackInfoKind::Album => {
-            let albums = app.unique_albums();
+            let albums = app.group_rows_of(LibraryFilter::Albums);
             let pos = app.list_pos();
             let (name, count) = albums.get(pos)?;
             let rep = app.group_representative(pos);
@@ -273,7 +273,7 @@ pub(crate) fn track_info_fields(app: &App) -> Option<TrackInfoFields> {
             })
         }
         TrackInfoKind::Artist => {
-            let artists = app.unique_artists();
+            let artists = app.group_rows_of(LibraryFilter::Artists);
             let pos = app.list_pos();
             let (name, count) = artists.get(pos)?;
             let source = app.group_representative(pos).map_or("Local", track_source);
