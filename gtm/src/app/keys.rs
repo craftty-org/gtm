@@ -2016,6 +2016,11 @@ impl App {
             }
         }
 
+        if key.modifiers.contains(KeyModifiers::ALT) && key.code == KeyCode::Char('q') {
+            self.open_podcast_timestamps();
+            return;
+        }
+
         // The library picker (Alt+.) is a list with a search box over the
         // user's configured lists. Typing therefore has to reach the query,
         // which rules out the `j`/`k` vim bindings the other list pickers use

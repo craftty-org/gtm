@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use crate::app::self_err;
 use crate::app::*;
+use crate::shared::podcast::PodcastTimestamp;
 
 impl App {
     pub fn fetch_podcast_episodes(&mut self, feed_id: String) {
@@ -170,8 +171,15 @@ impl App {
 
     pub fn open_podcast_timestamps(&mut self) {
         if let Some(ep) = self.current_podcast_episode() {
-            self.podcast.timestamps = ep.timestamps.clone();
-            self.podcast.timestamps_title = ep.title.clone();
+            self.podcast.timestamps = ep
+                .timestamps
+                .iter()
+                .map(|t| PodcastTimestamp {
+                    secs: t.secs,
+                    label: clean_ts_label(&t.label),
+                })
+                .collect();
+            self.podcast.timestamps_title = clean_ts_label(&ep.title);
             self.pickers.open(PickerId::PodcastTimestamps);
             return;
         }
@@ -226,6 +234,10 @@ impl App {
             match c.podcast().feeds().await {
                 Ok(f) => {
                     let _ = ipc_tx.send(IpcResult::PodcastFeeds(f));
+                    let _ = c.podcast().refresh(None).await;
+                    if let Ok(f2) = c.podcast().feeds().await {
+                        let _ = ipc_tx.send(IpcResult::PodcastFeeds(f2));
+                    }
                     match c.podcast().status().await {
                         Ok(s) => {
                             let _ = ipc_tx.send(IpcResult::PodcastStatus(Some(s)));
@@ -241,4 +253,52 @@ impl App {
             }
         });
     }
+}
+
+pub(crate) fn clean_ts_label(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_tag = false;
+    for c in s.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    let out = out
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&nbsp;", " ")
+        .replace("&#39;", "'")
+        .replace("&ndash;", "\u{2013}")
+        .replace("&mdash;", "\u{2014}");
+    let bytes = out.as_bytes().to_vec();
+    let mut decoded = String::with_capacity(out.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'&' && i + 2 < bytes.len() && bytes[i + 1] == b'#' {
+            let mut j = i + 2;
+            let hex = j < bytes.len() && (bytes[j] == b'x' || bytes[j] == b'X');
+            if hex { j += 1; }
+            let start = j;
+            while j < bytes.len() && bytes[j].is_ascii_alphanumeric() { j += 1; }
+            if j > start && j < bytes.len() && bytes[j] == b';' {
+                let num = std::str::from_utf8(&bytes[start..j]).unwrap_or("");
+                let code = if hex { u32::from_str_radix(num, 16).ok() } else { num.parse::<u32>().ok() };
+                if let Some(ch) = code.and_then(char::from_u32) {
+                    decoded.push(ch);
+                    i = j + 1;
+                    continue;
+                }
+            }
+        }
+        let c = out[i..].chars().next().unwrap();
+        decoded.push(c);
+        i += c.len_utf8();
+    }
+    decoded.trim().to_string()
 }

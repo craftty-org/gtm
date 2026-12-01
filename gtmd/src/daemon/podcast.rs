@@ -35,7 +35,7 @@ pub(crate) async fn refresh_unlocked(
 pub(crate) struct Podcast;
 
 impl Podcast {
-    pub async fn add_feed(inner: &DaemonInner, url: &str) -> Result<DaemonRes, CoreError> {
+    pub async fn add_feed(inner: &Arc<DaemonInner>, url: &str) -> Result<DaemonRes, CoreError> {
         let client = inner.podcast.lock().await.client();
         let parsed = crate::podcast::fetch_feed(&client, url)
             .await
@@ -46,10 +46,11 @@ impl Podcast {
             .await
             .apply_add(url, parsed)
             .map_err(CoreError::Daemon)?;
+        prefetch_feed_art(Arc::clone(inner), feed.id.clone());
         Ok(DaemonRes::PodcastFeedsRes { feeds: vec![feed] })
     }
 
-    pub async fn remove_feed(inner: &DaemonInner, feed_id: &str) -> Result<DaemonRes, CoreError> {
+    pub async fn remove_feed(inner: &Arc<DaemonInner>, feed_id: &str) -> Result<DaemonRes, CoreError> {
         inner
             .podcast
             .lock()
@@ -59,7 +60,7 @@ impl Podcast {
         Ok(DaemonRes::Ok)
     }
 
-    pub async fn feeds(inner: &DaemonInner) -> Result<DaemonRes, CoreError> {
+    pub async fn feeds(inner: &Arc<DaemonInner>) -> Result<DaemonRes, CoreError> {
         let feeds = inner.podcast.lock().await.feeds();
         Ok(DaemonRes::PodcastFeedsRes { feeds })
     }
@@ -67,7 +68,7 @@ impl Podcast {
     /// Search the public directory. Results carry the feed url rather than an
     /// id, so subscribing is a second call with the url the row holds.
     pub async fn discover(
-        inner: &DaemonInner,
+        inner: &Arc<DaemonInner>,
         term: &str,
         country: &str,
     ) -> Result<DaemonRes, CoreError> {
@@ -84,7 +85,7 @@ impl Podcast {
 
     /// Apple's ranked charts, resolved to subscribable feeds.
     pub async fn charts(
-        inner: &DaemonInner,
+        inner: &Arc<DaemonInner>,
         country: &str,
         genre: &str,
     ) -> Result<DaemonRes, CoreError> {
@@ -99,7 +100,7 @@ impl Podcast {
         Ok(DaemonRes::PodcastSearchRes { results })
     }
 
-    pub async fn episodes(inner: &DaemonInner, feed_id: &str) -> Result<DaemonRes, CoreError> {
+    pub async fn episodes(inner: &Arc<DaemonInner>, feed_id: &str) -> Result<DaemonRes, CoreError> {
         // Ensure the feed is loaded and its episodes are available.
         // If the episodes cache is empty for this feed, refresh it. The fetch
         // runs outside the lock: one slow feed used to starve the whole UI.
@@ -108,33 +109,39 @@ impl Podcast {
         {
             warn!("refresh episodes for {feed_id}: {e}");
         }
-        match inner.podcast.lock().await.episodes(feed_id) {
+        let res = match inner.podcast.lock().await.episodes(feed_id) {
             Ok((feed_title, episodes)) => Ok(DaemonRes::PodcastEpisodesRes {
                 feed_id: feed_id.to_string(),
                 feed_title,
                 episodes,
             }),
             Err(e) => Err(CoreError::Daemon(e)),
-        }
+        };
+        prefetch_feed_art(Arc::clone(inner), feed_id.to_string());
+        res
     }
 
     pub async fn refresh(
-        inner: &DaemonInner,
+        inner: &Arc<DaemonInner>,
         feed_id: Option<&str>,
     ) -> Result<DaemonRes, CoreError> {
         match feed_id {
             Some(id) => {
                 let feed = refresh_unlocked(inner, id).await?;
+                prefetch_feed_art(Arc::clone(inner), feed.id.clone());
                 Ok(DaemonRes::PodcastFeedsRes { feeds: vec![feed] })
             }
             None => {
                 let ids = inner.podcast.lock().await.feed_ids();
                 let mut ok = 0usize;
-                for id in ids {
-                    match refresh_unlocked(inner, &id).await {
+                for id in &ids {
+                    match refresh_unlocked(inner, id).await {
                         Ok(_) => ok += 1,
                         Err(e) => warn!("refresh podcast feed {id}: {e}"),
                     }
+                }
+                for id in ids {
+                    prefetch_feed_art(Arc::clone(inner), id);
                 }
                 Ok(DaemonRes::Value {
                     value: serde_json::json!({ "refreshed": ok }),
@@ -143,7 +150,7 @@ impl Podcast {
         }
     }
 
-    pub async fn status(inner: &DaemonInner) -> Result<DaemonRes, CoreError> {
+    pub async fn status(inner: &Arc<DaemonInner>) -> Result<DaemonRes, CoreError> {
         let status = inner.podcast.lock().await.status();
         Ok(DaemonRes::PodcastStatusRes { status })
     }
@@ -151,7 +158,7 @@ impl Podcast {
     /// Fetch and parse an episode's transcript, in the shape the lyrics pane
     /// already renders.
     pub async fn transcript(
-        inner: &DaemonInner,
+        inner: &Arc<DaemonInner>,
         feed_id: &str,
         episode_index: usize,
     ) -> Result<DaemonRes, CoreError> {
@@ -207,7 +214,7 @@ impl Podcast {
     /// Play the selected episode by enqueueing its synthetic path and calling
     /// the native streaming player.
     pub async fn play(
-        inner: &DaemonInner,
+        inner: &Arc<DaemonInner>,
         feed_id: &str,
         episode_index: usize,
     ) -> Result<DaemonRes, CoreError> {
@@ -339,4 +346,52 @@ pub(crate) async fn save_progress(inner: &DaemonInner, path: &str, pos: f64) {
         };
         pm.set_progress(feed_id, &ep_id, save_pos);
     }
+}
+
+/// Warm the on-disk cover cache for podcast feed and episode artwork.
+pub(crate) fn prefetch_feed_art(inner: Arc<DaemonInner>, feed_id: String) {
+    tokio::spawn(async move {
+        let urls = {
+            let pm = inner.podcast.lock().await;
+            let mut urls = Vec::new();
+            if let Some(u) = pm.feed_image_url(&feed_id) {
+                urls.push(u);
+            }
+            if let Ok((_title, eps)) = pm.episodes(&feed_id) {
+                for ep in eps.into_iter().take(60) {
+                    if let Some(u) = ep.image_url {
+                        urls.push(u);
+                    }
+                }
+            }
+            urls.sort();
+            urls.dedup();
+            urls
+        };
+        if urls.is_empty() {
+            return;
+        }
+        let client = reqwest::Client::new();
+        for url in urls {
+            let cached = {
+                let cache = inner.cover_cache().await;
+                cache.as_ref().and_then(|_| None::<()>);
+                if let Some(c) = cache.as_ref() {
+                    c.get_url_cached(&url).await.is_some()
+                } else {
+                    false
+                }
+            };
+            if cached {
+                continue;
+            }
+            let Ok(resp) = client.get(&url).send().await else { continue };
+            let Ok(bytes) = resp.bytes().await else { continue };
+            let bytes = bytes.to_vec();
+            let cache = inner.cover_cache().await;
+            if let Some(c) = cache.as_ref() {
+                c.put_url(&url, bytes).await;
+            }
+        }
+    });
 }

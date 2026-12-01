@@ -79,6 +79,10 @@ pub struct Prefs {
     pub(crate) reactive_theme: bool,
     #[serde(default = "default_reactive_intensity")]
     pub(crate) reactive_theme_intensity: f32,
+    /// Last reactive palette applied, persisted so reactive theming is present
+    /// on first draw after restart. Stored as hex RGB strings.
+    #[serde(default)]
+    pub(crate) reactive_palette: Option<[String; 3]>,
     #[serde(default = "default_preset_name")]
     pub(crate) footer_preset_name: String,
     #[serde(default)]
@@ -288,6 +292,7 @@ impl Default for Prefs {
             // ship enabled.
             reactive_theme: true,
             reactive_theme_intensity: default_reactive_intensity(),
+            reactive_palette: None,
             footer_preset_name: default_preset_name(),
             progress_style: ProgressStyle::default(),
             visualizer_preset: VisualizerPreset::default(),
