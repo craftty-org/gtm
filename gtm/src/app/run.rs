@@ -274,6 +274,79 @@ impl App {
         }
     }
 
+    async fn apply_refresh_done(
+        &mut self,
+        state: DaemonState,
+        cover: Option<Vec<u8>>,
+        cover_tid: Option<i64>,
+    ) {
+        let restarted = state.version < self.state.version
+            && self.state.version.saturating_sub(state.version) > 1000;
+        let track_differs = state.current_track.as_ref().map(|t| &t.path)
+            != self.state.current_track.as_ref().map(|t| &t.path);
+        if state.version >= self.state.version || restarted || track_differs {
+            let was_connecting = self.state.status == PlaybackStatus::Connecting;
+            if track_differs {
+                self.np_cover.image = None;
+                self.np_cover.stateful = None;
+                self.np_cover.pending_gen = None;
+                self.np_cover.fetched_for = None;
+                self.np_cover.track_id = state.current_track.as_ref().map(|t| t.id);
+                self.np_cover.track_path = state.current_track.as_ref().map(|t| t.path.clone());
+            }
+            self.state = state;
+            if was_connecting && self.state.status != PlaybackStatus::Playing {
+                self.state.status = PlaybackStatus::Connecting;
+            }
+            self.client.seed_clock(&self.state).await;
+            let raw = self.client.estimated_position().await;
+            self.display_position = raw;
+            self.last_display_position = raw;
+            self.raw_position = raw;
+            let d = if self.state.duration > 0.0 {
+                self.state.duration
+            } else {
+                self.state.current_track.as_ref().map(|t| t.duration).unwrap_or(0.0)
+            };
+            self.progress_smoother.reset(if d > 0.0 { raw / d } else { 0.0 });
+            if restarted || track_differs {
+                self.request_full_sync();
+            }
+            self.data_dirty = true;
+            if let Some(c) = cover {
+                let cur_tid = self.state.current_track.as_ref().map(|t| t.id);
+                let cur_path = self.state.current_track.as_ref().map(|t| t.path.clone());
+                let tid_matches = cover_tid == cur_tid;
+                let path_matches = match (&cover_tid, &cur_path) {
+                    (Some(_), Some(cp)) => {
+                        self.np_cover.track_path.as_deref() == Some(cp.as_str())
+                            || self.np_cover.track_path.is_none()
+                    }
+                    (None, None) => true,
+                    _ => tid_matches,
+                };
+                if tid_matches && path_matches {
+                    let changed = self.np_cover.image.as_deref() != Some(c.as_slice());
+                    self.np_cover.image = Some(c);
+                    self.np_cover.track_id = cover_tid;
+                    self.np_cover.track_path = cur_path.clone();
+                    self.np_cover.fetched_for = cur_path;
+                    if changed {
+                        self.cover_anim_started = Some(std::time::Instant::now());
+                    }
+                    if !no_image_protocol() {
+                        self.cover_sync();
+                    } else {
+                        self.cover_art_dirty = true;
+                    }
+                }
+            } else if track_differs {
+                self.cover_anim_started = Some(std::time::Instant::now());
+                self.cover_art_dirty = true;
+            }
+        }
+    }
+
     pub async fn run(
         mut self,
         terminal: &mut Terminal<ratatui::backend::CrosstermBackend<std::io::Stdout>>,
@@ -379,6 +452,94 @@ impl App {
         }
 
         self.is_ready = true;
+
+        // Bounded initial sync so the first paint has theme, progress, cover and
+        // queue state. Fault tolerant: timeout falls back to async hydration.
+        let init_deadline = tokio::time::Instant::now() + Duration::from_millis(500);
+        let mut got_status = false;
+        let mut cover_requested = false;
+        while tokio::time::Instant::now() < init_deadline {
+            for ev in self.client.drain().await {
+                self.state.apply_event(&ev);
+                if let DaemonEvent::ReactivePalette { primary, secondary, tertiary } = &ev {
+                    self.take_palette(primary, secondary, tertiary);
+                }
+            }
+            match tokio::time::timeout(Duration::from_millis(20), self.ipc_rx.recv()).await {
+                Ok(Some(IpcResult::RefreshDone(state, cover, cover_tid))) => {
+                    self.apply_refresh_done(*state, cover, cover_tid).await;
+                    got_status = true;
+                }
+                Ok(Some(IpcResult::Queue(tracks, cursor))) => {
+                    self.queue.cache = tracks;
+                    self.queue.cursor = cursor;
+                }
+                Ok(Some(IpcResult::LibraryTracks(tracks))) => {
+                    self.tracks_cache = tracks;
+                    self.tracks_cache_gen = self.tracks_cache_gen.wrapping_add(1);
+                }
+                Ok(Some(IpcResult::Playlists(playlists))) => {
+                    self.playlist_cache = playlists;
+                }
+                Ok(Some(IpcResult::SpotifyStatus(status))) => {
+                    self.spotify.status = Some(status);
+                }
+                Ok(Some(IpcResult::SpotifyPlaylists(playlists))) => {
+                    self.spotify.playlists = playlists;
+                }
+                Ok(Some(IpcResult::HealthReport(report))) => {
+                    self.health_report = Some(report);
+                }
+                Ok(Some(IpcResult::CoverArt(cover, cover_tid, fetch_gen))) => {
+                    if Some(fetch_gen) == self.np_cover.pending_gen {
+                        let cur_tid = self.state.current_track.as_ref().map(|t| t.id);
+                        if cover_tid == cur_tid {
+                            let had_art = cover.is_some();
+                            self.np_cover.image = cover;
+                            self.np_cover.track_id = cover_tid;
+                            self.np_cover.pending_gen = None;
+                            self.np_cover.fetched_for =
+                                self.state.current_track.as_ref().map(|t| t.path.clone());
+                            if had_art {
+                                self.cover_anim_started = Some(std::time::Instant::now());
+                            } else {
+                                self.np_cover.fetched_for = None;
+                            }
+                            if !no_image_protocol() {
+                                self.cover_sync();
+                            } else {
+                                self.cover_art_dirty = true;
+                            }
+                        }
+                    }
+                }
+                Ok(Some(other)) => {
+                    let _ = self.ipc_tx.send(other);
+                }
+                Ok(None) | Err(_) => {}
+            }
+            if got_status && !cover_requested && self.np_cover.image.is_none() {
+                if self.state.current_track.is_some() {
+                    self.fetch_np_cover();
+                }
+                cover_requested = true;
+            }
+            if got_status && (self.np_cover.image.is_some() || cover_requested) {
+                // Give cover a brief chance, but don't block first paint long.
+                if self.np_cover.image.is_some()
+                    || init_deadline.saturating_duration_since(tokio::time::Instant::now())
+                        < Duration::from_millis(120)
+                {
+                    break;
+                }
+            }
+        }
+        for ev in self.client.drain().await {
+            self.state.apply_event(&ev);
+            if let DaemonEvent::ReactivePalette { primary, secondary, tertiary } = &ev {
+                self.take_palette(primary, secondary, tertiary);
+            }
+        }
 
         // Preload network-backed lists in the background so charts/radio are
         // ready when the user opens them, and refresh lazily when data arrives.
@@ -954,90 +1115,7 @@ impl App {
             while let Ok(result) = self.ipc_rx.try_recv() {
                 match result {
                     IpcResult::RefreshDone(state, cover, cover_tid) => {
-                        // Only apply if the new state is at least as recent as ours.
-                        // A stale get_status() response can arrive after a PlaybackStarted
-                        // event and overwrite the newer state if we don't guard this.
-                        //
-                        // Exception: a large backward version jump means the daemon
-                        // restarted (its counter resets to 0).  The fresh snapshot is
-                        // authoritative even though its version is lower than the local
-                        // mirror, so it must not be dropped forever.
-                        let restarted = state.version < self.state.version
-                            && self.state.version.saturating_sub(state.version) > 1000;
-                        // A snapshot naming a different track is the one thing
-                        // this guard must never throw away: it is how a
-                        // reattaching client learns what is playing, and a
-                        // lower version is the daemon being *behind* an event
-                        // we already applied, not the snapshot being stale. The
-                        // version heuristic was standing in for this, and it
-                        // could not tell the two apart — the mirror counts
-                        // events this counter never sees.
-                        let track_differs = state.current_track.as_ref().map(|t| &t.path)
-                            != self.state.current_track.as_ref().map(|t| &t.path);
-                        if state.version >= self.state.version || restarted || track_differs {
-                            let was_connecting = self.state.status == PlaybackStatus::Connecting;
-                            self.state = *state;
-                            // The daemon's snapshot still says Stopped until the
-                            // play lands; the spinner belongs to the press the
-                            // client already made.
-                            if was_connecting && self.state.status != PlaybackStatus::Playing {
-                                self.state.status = PlaybackStatus::Connecting;
-                            }
-                            self.client.seed_clock(&self.state).await;
-                            // A full widget sweep is owed only when the mirror
-                            // cannot be reconciled field-by-field: a restart or
-                            // a track the mirror never saw. The 1-second
-                            // periodic snapshot arrives near-continuously;
-                            // sweeping on every one retriggers the content
-                            // pane animation each second for no change.
-                            if restarted || track_differs {
-                                self.request_full_sync();
-                            }
-                            // Re-render so the initial state (or any daemon-side
-                            // refresh) paints immediately instead of waiting for
-                            // the next keypress or animation trigger.
-                            self.data_dirty = true;
-                            // Cover art is fetched on track-change events only.
-                            // Do not clear track_id when a periodic RefreshDone
-                            // carries no cover, or the track-change guard would
-                            // re-download art (and re-fetch lyrics) every second.
-                            // Robustness: verify cover_tid still matches current
-                            // track (id+path) to avoid stale periodic cover
-                            // overwriting a newer track's art.
-                            if let Some(c) = cover {
-                                let cur_tid = self.state.current_track.as_ref().map(|t| t.id);
-                                let cur_path =
-                                    self.state.current_track.as_ref().map(|t| t.path.clone());
-                                let tid_matches = cover_tid == cur_tid;
-                                let path_matches = match (&cover_tid, &cur_path) {
-                                    (Some(_), Some(cp)) => {
-                                        // If daemon supplied a tid, ensure path
-                                        // consistency for `id == 0` disambiguation
-                                        self.np_cover.track_path.as_deref() == Some(cp.as_str())
-                                            || self.np_cover.track_path.is_none()
-                                    }
-                                    (None, None) => true,
-                                    _ => tid_matches,
-                                };
-                                if tid_matches && path_matches {
-                                    let changed =
-                                        self.np_cover.image.as_deref() != Some(c.as_slice());
-                                    self.np_cover.image = Some(c);
-                                    self.np_cover.track_id = cover_tid;
-                                    if cur_path.is_some() {
-                                        self.np_cover.fetched_for = cur_path;
-                                    }
-                                    if changed {
-                                        self.cover_anim_started = Some(std::time::Instant::now());
-                                    }
-                                    if !no_image_protocol() {
-                                        self.cover_sync();
-                                    } else {
-                                        self.cover_art_dirty = true;
-                                    }
-                                }
-                            }
-                        }
+                        self.apply_refresh_done(*state, cover, cover_tid).await;
                     }
                     IpcResult::CoverArt(cover, cover_tid, fetch_gen) => {
                         // Generation + id+path guard: stale Covers for fast
@@ -1119,8 +1197,16 @@ impl App {
                                     && let Ok(idx) = idx_s.parse::<usize>()
                                     && let Some(ep) = self.podcast.episodes.get(idx)
                                 {
-                                    self.podcast.timestamps = ep.timestamps.clone();
-                                    self.podcast.timestamps_title = ep.title.clone();
+                                    self.podcast.timestamps = ep
+                                        .timestamps
+                                        .iter()
+                                        .map(|t| crate::shared::podcast::PodcastTimestamp {
+                                            secs: t.secs,
+                                            label: crate::providers::podcast::app::clean_ts_label(&t.label),
+                                        })
+                                        .collect();
+                                    self.podcast.timestamps_title =
+                                        crate::providers::podcast::app::clean_ts_label(&ep.title);
                                     self.pickers.open(PickerId::PodcastTimestamps);
                                 }
                             }

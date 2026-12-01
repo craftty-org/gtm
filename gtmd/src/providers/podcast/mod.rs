@@ -583,14 +583,26 @@ impl PodcastManager {
             .iter()
             .find(|f| f.id == feed_id)
             .ok_or_else(|| "unknown podcast feed".to_string())?;
-        let eps = self.episodes.get(feed_id).cloned().unwrap_or_default();
+        let art = feed.image_url.clone().filter(|u| !u.trim().is_empty());
+        let mut eps = self.episodes.get(feed_id).cloned().unwrap_or_default();
+        if let Some(art) = art {
+            for ep in &mut eps {
+                if ep.image_url.as_deref().unwrap_or("").trim().is_empty() {
+                    ep.image_url = Some(art.clone());
+                }
+            }
+        }
         Ok((feed.title.clone(), eps))
     }
 
     /// Cached episode at `index` of a feed, or `None` when the feed is unknown
     /// or has not been fetched yet.
     pub fn episode_at(&self, feed_id: &str, index: usize) -> Option<PodcastEpisode> {
-        self.episodes.get(feed_id)?.get(index).cloned()
+        let mut ep = self.episodes.get(feed_id)?.get(index).cloned()?;
+        if ep.image_url.as_deref().unwrap_or("").trim().is_empty() {
+            ep.image_url = self.feed_image_url(feed_id);
+        }
+        Some(ep)
     }
 
     /// Stored feed artwork for `feed_id`, absorbed from the directory when the
@@ -1573,10 +1585,60 @@ fn infer_transcripts(
     out
 }
 
+fn decode_entities(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_tag = false;
+    for c in s.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    let out = out
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&nbsp;", " ")
+        .replace("&#39;", "'")
+        .replace("&ndash;", "\u{2013}")
+        .replace("&mdash;", "\u{2014}");
+    let mut i = 0;
+    let bytes = out.as_bytes().to_vec();
+    let mut decoded = String::with_capacity(out.len());
+    while i < bytes.len() {
+        if bytes[i] == b'&' && i + 2 < bytes.len() && bytes[i + 1] == b'#' {
+            let mut j = i + 2;
+            let hex = j < bytes.len() && (bytes[j] == b'x' || bytes[j] == b'X');
+            if hex { j += 1; }
+            let start = j;
+            while j < bytes.len() && bytes[j].is_ascii_alphanumeric() {
+                j += 1;
+            }
+            if j > start && j < bytes.len() && bytes[j] == b';' {
+                let num = std::str::from_utf8(&bytes[start..j]).unwrap_or("");
+                let code = if hex { u32::from_str_radix(num, 16).ok() } else { num.parse::<u32>().ok() };
+                if let Some(ch) = code.and_then(char::from_u32) {
+                    decoded.push(ch);
+                    i = j + 1;
+                    continue;
+                }
+            }
+        }
+        let c = out[i..].chars().next().unwrap();
+        decoded.push(c);
+        i += c.len_utf8();
+    }
+    decoded.trim().to_string()
+}
+
 fn extract_timestamps(text: &str) -> Vec<PodcastTimestamp> {
     let mut out = Vec::new();
     for raw in text.lines() {
-        let line = raw.trim();
+        let line = decode_entities(raw.trim());
         if line.is_empty() {
             continue;
         }

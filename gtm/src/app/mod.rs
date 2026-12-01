@@ -1813,6 +1813,21 @@ impl App {
                 .ok()
                 .and_then(|m| m.modified().ok()),
         };
+        if app.reactive_theme
+            && let Some([p, s, t]) = prefs.reactive_palette.as_ref()
+            && let (Some(primary), Some(secondary), Some(tertiary)) = (
+                crate::reactive::from_hex(p),
+                crate::reactive::from_hex(s),
+                crate::reactive::from_hex(t),
+            )
+        {
+            app.reactive_palette = Some(crate::reactive::ReactivePalette {
+                primary,
+                secondary,
+                tertiary,
+            });
+            app.apply_reactive();
+        }
         if let Some(service) = setup_service.as_deref() {
             app.open_setup_picker(Some(service));
         }
@@ -2195,6 +2210,7 @@ impl App {
                 .count(),
             PickerId::PodcastFeeds => self.podcast.feeds.len(),
             PickerId::PodcastEpisodes => self.podcast.episodes.len(),
+            PickerId::PodcastTimestamps => self.podcast.timestamps.len(),
             PickerId::PodcastSubscribe => 1,
             PickerId::LoadStream => 1,
             PickerId::Radio => self.radio_picks().len(),

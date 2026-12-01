@@ -3105,27 +3105,7 @@ impl Daemon {
 
         let provider_inner = Arc::clone(&self.inner);
         tokio::spawn(async move {
-            let mut podcast = provider_inner.podcast.lock().await;
-            podcast.load();
-            let feed_ids = podcast.feed_ids();
-            drop(podcast);
-            if !feed_ids.is_empty() {
-                let warm_inner = Arc::clone(&provider_inner);
-                tokio::spawn(async move {
-                    let total = feed_ids.len();
-                    let mut warmed = 0usize;
-                    for id in feed_ids {
-                        if warm_inner.podcast.lock().await.has_episodes(&id) {
-                            continue;
-                        }
-                        match podcast::refresh_unlocked(&warm_inner, &id).await {
-                            Ok(_) => warmed += 1,
-                            Err(e) => warn!("warm podcast feed {id}: {e}"),
-                        }
-                    }
-                    info!("warmed {warmed}/{total} podcast feeds");
-                });
-            }
+            provider_inner.podcast.lock().await.load();
             Lastfm::restore_credentials(&provider_inner).await;
             Lastfm::set_retry_queue(&provider_inner).await;
             // Periodically flush any scrobbles that failed transiently (network
@@ -3594,9 +3574,11 @@ impl Daemon {
             let cached = pushed.lock().await.clone();
             if !cached.is_empty()
                 && let Ok(frame) = wire::encode(&cached)
-                && writer.write_all(&frame).await.is_err()
             {
-                return;
+                let write = tokio::time::timeout(Duration::from_secs(5), writer.write_all(&frame)).await;
+                if !matches!(write, Ok(Ok(()))) {
+                    return;
+                }
             }
             let mut event_rx = event_rx;
             loop {
@@ -3609,8 +3591,10 @@ impl Daemon {
                                 continue;
                             }
                         };
-                        if writer.write_all(&frame).await.is_err() {
-                            break;
+                        match tokio::time::timeout(Duration::from_secs(5), writer.write_all(&frame)).await
+                        {
+                            Ok(Ok(())) => {}
+                            Ok(Err(_)) | Err(_) => break,
                         }
                     }
                     Err(broadcast::error::RecvError::Lagged(n)) => {
