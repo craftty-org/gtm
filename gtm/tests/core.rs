@@ -4991,11 +4991,11 @@ fn the_grid_browses_covers_and_moves_by_cell() {
     // its own: four places to keep in step, and Folders had no entry in either,
     // so its cells came from wherever the fallthrough went.
     assert!(
-        cover.contains("self.library_groups().into_iter().map(|(n, _)| n).collect()"),
+        cover.contains("self.group_rows().iter().map(|(n, _)| n.clone()).collect()"),
         "the grid's cell labels are not the grouped rows themselves"
     );
     assert!(
-        chrome.contains("let groups = app.library_groups();"),
+        chrome.contains("let groups = app.group_rows();"),
         "the row list does not draw the same grouped rows the grid labels from"
     );
     assert!(
