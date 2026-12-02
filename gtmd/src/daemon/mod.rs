@@ -3401,7 +3401,7 @@ impl Daemon {
             podcast::save_progress(&self.inner, &t.path, pos).await;
             state = self.inner.state.write().await;
         }
-        let saved = SavedState::from_state(&*state);
+        let saved = SavedState::from_state(&state);
         drop(state);
         let _ = saved.save(&self.inner.config.state_file);
         let _ = self.inner.event_tx.send(DaemonEvent::Custom {
