@@ -215,6 +215,7 @@ impl Pickers {
             PickerId::SleepTimer => Self::render_sleep_timer(f, picker_area, app),
             PickerId::CommandPalette => Self::command_palette(f, picker_area, app),
             PickerId::Equalizer => Self::render_equalizer(f, picker_area, app),
+            PickerId::EqualizerMixer => Self::render_equalizer_mixer(f, picker_area, app),
             PickerId::ThemePicker => Self::render_theme(f, picker_area, app),
             PickerId::PlaylistSelect => Self::render_playlist_select(f, picker_area, app),
             PickerId::PlaylistActions => Self::render_playlist_actions(f, picker_area, app),

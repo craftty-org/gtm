@@ -117,6 +117,8 @@ pub struct DaemonConfig {
     /// here means the machine starts making noise whenever anything next runs a
     /// `gtm` command -- which nobody asked for, in a room the daemon cannot see.
     pub resume_on_start: bool,
+    /// Duck playback volume briefly while desktop notifications play.
+    pub duck_notifications: bool,
     /// Provider tables from `config.toml`.
     pub providers: ProviderConfig,
 }
@@ -152,8 +154,7 @@ pub struct DaemonArgs {
 
 impl DaemonConfig {
     pub fn load(args: &DaemonArgs) -> Self {
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
-        let home_path = PathBuf::from(&home);
+        let home_path = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/tmp"));
 
         let data_dir = if let Some(ref c) = args.config {
             PathBuf::from(c)
@@ -237,8 +238,7 @@ impl DaemonConfig {
 
         // Default library paths: data_dir/audio and user's Music directory
         let mut library_paths = vec![data_dir.join("audio")];
-        if let Ok(home) = std::env::var("HOME") {
-            let music = PathBuf::from(home).join("Music");
+        if let Some(music) = dirs::audio_dir().or_else(|| dirs::home_dir().map(|h| h.join("Music"))) {
             if music.exists() {
                 library_paths.push(music);
             }
@@ -274,10 +274,13 @@ impl DaemonConfig {
         let resume_on_start = gtm::shared::config::bool_or(toml.as_ref(), "resume_on_start", false);
         let allow_delete_files =
             gtm::shared::config::bool_or(toml.as_ref(), "allow_delete_files", true);
+        let duck_notifications =
+            gtm::shared::config::bool_or(toml.as_ref(), "duck_notifications", true);
         let providers = ProviderConfig::from_toml(toml.clone());
 
         DaemonConfig {
             resume_on_start,
+            duck_notifications,
             socket_path,
             socket_pulse_path,
             config_dir,

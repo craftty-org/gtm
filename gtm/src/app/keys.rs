@@ -2108,6 +2108,16 @@ impl App {
             return;
         }
 
+        // d/D in radio tracklist: download via yt-dlp
+        if !self.live_queue().is_empty()
+            && matches!(key.code, KeyCode::Char('d') | KeyCode::Char('D'))
+            && !key.modifiers.contains(KeyModifiers::CONTROL)
+            && !key.modifiers.contains(KeyModifiers::ALT)
+        {
+            self.download_radio_tracklist(key.code == KeyCode::Char('D'));
+            return;
+        }
+
         // Ctrl+D in SpotifySearch picker: download the selected track via YouTube
         if key.modifiers.contains(KeyModifiers::CONTROL)
             && key.code == KeyCode::Char('d')
@@ -3156,6 +3166,48 @@ impl App {
         let ctrl_or_alt = key
             .modifiers
             .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+
+        if top_id == Some(PickerId::EqualizerMixer) {
+            match key.code {
+                KeyCode::Esc => { self.close_picker(); }
+                KeyCode::Left | KeyCode::Char('h') => {
+                    self.eq_mixer_band = self.eq_mixer_band.saturating_sub(1);
+                }
+                KeyCode::Right | KeyCode::Char('l') => {
+                    self.eq_mixer_band = (self.eq_mixer_band + 1).min(14);
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    let b = self.eq_mixer_band.min(14);
+                    self.eq_mixer_gains[b] = (self.eq_mixer_gains[b] + 0.5).clamp(-12.0, 12.0);
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    let b = self.eq_mixer_band.min(14);
+                    self.eq_mixer_gains[b] = (self.eq_mixer_gains[b] - 0.5).clamp(-12.0, 12.0);
+                }
+                KeyCode::Enter => {
+                    let preset = crate::shared::global::EqPreset::Custom(self.eq_mixer_gains);
+                    let c = self.client.clone();
+                    let _ = tx.try_send(TuiCommand::fire(move || async move {
+                        let _ = c.set_eq_preset(preset).await;
+                    }));
+                    self.footer_notification = Some((
+                        "Equalizer: Custom applied".to_string(),
+                        std::time::Instant::now() + std::time::Duration::from_secs(2),
+                    ));
+                }
+                KeyCode::Char('s') => {
+                    let name = format!("Custom {}", self.custom_eq_presets.len() + 1);
+                    self.custom_eq_presets.push((name.clone(), self.eq_mixer_gains));
+                    let _ = crate::app::save_custom_eq_presets(&self.custom_eq_presets);
+                    self.footer_notification = Some((
+                        format!("Saved EQ preset: {name}"),
+                        std::time::Instant::now() + std::time::Duration::from_secs(2),
+                    ));
+                }
+                _ => {}
+            }
+            return;
+        }
 
         match key.code {
             KeyCode::Esc => {
@@ -4275,18 +4327,38 @@ impl App {
                             }
                         }
                         PickerId::Equalizer => {
-                            // Apply selected EQ preset
-                            let idx = top.selected.min(EQ_PRESETS.len() - 1);
-                            let c = self.client.clone();
-                            let preset = EQ_PRESETS[idx];
-                            let _ = tx.try_send(TuiCommand::fire(move || async move {
-                                let _ = c.set_eq_preset(preset).await;
-                            }));
-                            self.footer_notification = Some((
-                                format!("Equalizer preset: {}", preset.label()),
-                                std::time::Instant::now() + std::time::Duration::from_secs(2),
-                            ));
-                            self.pickers.close_top();
+                            let built_in = EQ_PRESETS.len();
+                            let custom_len = self.custom_eq_presets.len();
+                            let mixer_idx = built_in + custom_len;
+                            let idx = top.selected.min(mixer_idx);
+                            if idx == mixer_idx {
+                                self.eq_mixer_gains = self.state.audio.eq_preset.to_gains();
+                                self.eq_mixer_band = 0;
+                                self.pickers.open(PickerId::EqualizerMixer);
+                            } else if idx < built_in {
+                                let c = self.client.clone();
+                                let preset = EQ_PRESETS[idx];
+                                let _ = tx.try_send(TuiCommand::fire(move || async move {
+                                    let _ = c.set_eq_preset(preset).await;
+                                }));
+                                self.footer_notification = Some((
+                                    format!("Equalizer preset: {}", preset.label()),
+                                    std::time::Instant::now() + std::time::Duration::from_secs(2),
+                                ));
+                                self.pickers.close_top();
+                            } else {
+                                let (name, gains) = self.custom_eq_presets[idx - built_in].clone();
+                                let c = self.client.clone();
+                                let preset = crate::shared::global::EqPreset::Custom(gains);
+                                let _ = tx.try_send(TuiCommand::fire(move || async move {
+                                    let _ = c.set_eq_preset(preset).await;
+                                }));
+                                self.footer_notification = Some((
+                                    format!("Equalizer preset: {name}"),
+                                    std::time::Instant::now() + std::time::Duration::from_secs(2),
+                                ));
+                                self.pickers.close_top();
+                            }
                         }
                         PickerId::ThemePicker => {
                             let idx = top.selected;

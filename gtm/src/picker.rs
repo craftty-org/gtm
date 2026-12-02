@@ -16,6 +16,7 @@ pub enum PickerId {
     SpotifySearch,
     SpotifyLink,
     Equalizer,
+    EqualizerMixer,
     CommandPalette,
     About,
     SleepTimer,

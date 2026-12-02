@@ -758,4 +758,57 @@ impl App {
             }
         });
     }
+
+    pub(crate) fn download_radio_tracklist(&mut self, all: bool) {
+        let tracks = self.state.radio_tracks.tracks.clone();
+        if tracks.is_empty() {
+            self.notify_typed(
+                "Radio",
+                "No tracklist to download",
+                NotificationKind::Info,
+                false,
+                NotifType::NowPlaying,
+            );
+            return;
+        }
+        let selected = self.pickers.top().map_or(0, |o| o.selected);
+        let to_dl: Vec<_> = if all {
+            tracks
+        } else {
+            tracks
+                .get(selected.min(tracks.len() - 1))
+                .cloned()
+                .into_iter()
+                .collect()
+        };
+        let mut n = 0usize;
+        for t in &to_dl {
+            let title = t.title.trim();
+            let artist = t.artist.trim();
+            if title.is_empty() && artist.is_empty() {
+                continue;
+            }
+            let q = if artist.is_empty() {
+                title.to_string()
+            } else if title.is_empty() {
+                artist.to_string()
+            } else {
+                format!("{artist} - {title}")
+            };
+            let url = format!("ytsearch1:{q}");
+            let _ = self.cmd_tx.try_send(TuiCommand::YtDownload {
+                url,
+                title: if title.is_empty() { None } else { Some(title.to_string()) },
+                artist: if artist.is_empty() { None } else { Some(artist.to_string()) },
+            });
+            n += 1;
+        }
+        self.notify_typed(
+            "Radio",
+            format!("Queued {n} track(s) for download via yt-dlp"),
+            NotificationKind::Info,
+            false,
+            NotifType::NowPlaying,
+        );
+    }
 }
