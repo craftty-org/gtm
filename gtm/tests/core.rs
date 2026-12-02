@@ -4934,7 +4934,7 @@ fn the_grid_browses_covers_and_moves_by_cell() {
     // point at any more -- that was four copies of `unique_*` that had to be
     // edited in four places when Folders joined the list.
     assert!(
-        cover.contains("self.library_groups().into_iter().map(|(n, _)| n).collect()"),
+        cover.contains("self.group_rows().iter().map(|(n, _)| n.clone()).collect()"),
         "the grid's cell labels are not the list's own rows"
     );
     // The rule itself lives in `group_key`, one match for every grouping --
@@ -5062,10 +5062,9 @@ fn the_stats_line_counts_the_list_it_sits_under() {
         .expect("library_stats_line is gone");
     let block = &text[at..(at + 1600).min(text.len())];
 
-    // One arm for all three groupings now, and it counts rows rather than
-    // tracks, which is the whole point of the arm.
+    // One arm for the grouped lists, counting rows rather than tracks.
     assert!(
-        block.contains("app.library_groups().len()")
+        block.contains("app.group_rows().len()")
             && block.contains("app.library_filter.one()")
             && block.contains("app.library_filter.many()"),
         "the grouped Library lists count their own rows, named by the filter"

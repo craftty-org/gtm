@@ -25,28 +25,96 @@ impl Pickers {
 
     pub(crate) fn render_equalizer(f: &mut ratatui::Frame, area: Rect, app: &mut App) {
         let mut presets: Vec<(String, String, EqPreset)> = vec![
-            ("Flat".into(), "Neutral, uncoloured response".into(), EqPreset::Flat),
-            ("Normal".into(), "Balanced all-rounder".into(), EqPreset::Normal),
-            ("Pop".into(), "Vocal-forward with a lively top end".into(), EqPreset::Pop),
-            ("Rock".into(), "Aggressive mids for punch and drive".into(), EqPreset::Rock),
-            ("Jazz".into(), "Smooth mids and sparkly highs".into(), EqPreset::Jazz),
-            ("Classical".into(), "Wide, airy and natural".into(), EqPreset::Classical),
-            ("Bass".into(), "Deep low-end emphasis".into(), EqPreset::Bass),
-            ("Vocal".into(), "Brings voices to the front".into(), EqPreset::Vocal),
-            ("Electronic".into(), "Tight, modern club sound".into(), EqPreset::Electronic),
-            ("Hip-Hop".into(), "Heavy bass and crisp highs".into(), EqPreset::HipHop),
+            (
+                "Flat".into(),
+                "Neutral, uncoloured response".into(),
+                EqPreset::Flat,
+            ),
+            (
+                "Normal".into(),
+                "Balanced all-rounder".into(),
+                EqPreset::Normal,
+            ),
+            (
+                "Pop".into(),
+                "Vocal-forward with a lively top end".into(),
+                EqPreset::Pop,
+            ),
+            (
+                "Rock".into(),
+                "Aggressive mids for punch and drive".into(),
+                EqPreset::Rock,
+            ),
+            (
+                "Jazz".into(),
+                "Smooth mids and sparkly highs".into(),
+                EqPreset::Jazz,
+            ),
+            (
+                "Classical".into(),
+                "Wide, airy and natural".into(),
+                EqPreset::Classical,
+            ),
+            (
+                "Bass".into(),
+                "Deep low-end emphasis".into(),
+                EqPreset::Bass,
+            ),
+            (
+                "Vocal".into(),
+                "Brings voices to the front".into(),
+                EqPreset::Vocal,
+            ),
+            (
+                "Electronic".into(),
+                "Tight, modern club sound".into(),
+                EqPreset::Electronic,
+            ),
+            (
+                "Hip-Hop".into(),
+                "Heavy bass and crisp highs".into(),
+                EqPreset::HipHop,
+            ),
             ("Latin".into(), "Warm and rhythmic".into(), EqPreset::Latin),
-            ("Acoustic".into(), "Clean and intimate".into(), EqPreset::Acoustic),
-            ("Podcast".into(), "Speech clarity over music".into(), EqPreset::Podcast),
-            ("Dance".into(), "Pumping lows for the floor".into(), EqPreset::Dance),
-            ("Headphones".into(), "Close-up stereo imaging".into(), EqPreset::Headphones),
-            ("Speaker".into(), "Room-filling broad response".into(), EqPreset::Speaker),
+            (
+                "Acoustic".into(),
+                "Clean and intimate".into(),
+                EqPreset::Acoustic,
+            ),
+            (
+                "Podcast".into(),
+                "Speech clarity over music".into(),
+                EqPreset::Podcast,
+            ),
+            (
+                "Dance".into(),
+                "Pumping lows for the floor".into(),
+                EqPreset::Dance,
+            ),
+            (
+                "Headphones".into(),
+                "Close-up stereo imaging".into(),
+                EqPreset::Headphones,
+            ),
+            (
+                "Speaker".into(),
+                "Room-filling broad response".into(),
+                EqPreset::Speaker,
+            ),
         ];
         for (name, gains) in &app.custom_eq_presets {
-            presets.push((name.clone(), "Custom user preset".into(), EqPreset::Custom(*gains)));
+            presets.push((
+                name.clone(),
+                "Custom user preset".into(),
+                EqPreset::Custom(*gains),
+            ));
         }
         let mixer_idx = presets.len();
-        presets.push(("Custom Mixer...".into(), "Create or edit bands with analog faders".into(), EqPreset::Flat));
+        presets.push((
+            "Custom Mixer...".into(),
+            "Create or edit bands with analog faders".into(),
+            EqPreset::Flat,
+        ));
 
         let total_len = presets.len();
         let sel = app
@@ -140,7 +208,10 @@ impl Pickers {
 
             let mut preview_spans = Vec::new();
             if sel == mixer_idx {
-                preview_spans.extend(Self::eq_preset_preview(EqPreset::Custom(app.eq_mixer_gains), app));
+                preview_spans.extend(Self::eq_preset_preview(
+                    EqPreset::Custom(app.eq_mixer_gains),
+                    app,
+                ));
             } else if let Some(eq) = selected_eq {
                 preview_spans.extend(Self::eq_preset_preview(eq, app));
             }
@@ -1117,7 +1188,11 @@ impl Pickers {
                 let ch = if row == mid {
                     if is_sel { '━' } else { '─' }
                 } else if gain >= 0.0 {
-                    if y_norm > 0.0 && y_norm <= gain { '█' } else { ' ' }
+                    if y_norm > 0.0 && y_norm <= gain {
+                        '█'
+                    } else {
+                        ' '
+                    }
                 } else if y_norm < 0.0 && y_norm >= gain {
                     '█'
                 } else {
@@ -1131,7 +1206,12 @@ impl Pickers {
                 let span = Span::styled(ch.to_string(), cell_style);
                 f.render_widget(
                     Paragraph::new(Line::from(span)),
-                    Rect { x, y: row, width: 1, height: 1 },
+                    Rect {
+                        x,
+                        y: row,
+                        width: 1,
+                        height: 1,
+                    },
                 );
             }
             let freq = bands[i];
@@ -1140,15 +1220,26 @@ impl Pickers {
             } else {
                 format!("{}", freq as u32)
             };
-            let lab = if lab.len() > col_w as usize { &lab[..col_w as usize] } else { &lab };
+            let lab = if lab.len() > col_w as usize {
+                &lab[..col_w as usize]
+            } else {
+                &lab
+            };
             let lab_style = if is_sel {
-                Style::default().fg(app.theme.accent).add_modifier(Modifier::BOLD)
+                Style::default()
+                    .fg(app.theme.accent)
+                    .add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(app.theme.fg_dim)
             };
             f.render_widget(
                 Paragraph::new(Line::from(Span::styled(lab.to_string(), lab_style))),
-                Rect { x, y: meter_bottom + 1, width: col_w, height: 1 },
+                Rect {
+                    x,
+                    y: meter_bottom + 1,
+                    width: col_w,
+                    height: 1,
+                },
             );
         }
         let g = gains[sel];
@@ -1157,8 +1248,16 @@ impl Pickers {
             bands[sel] as u32, g
         );
         f.render_widget(
-            Paragraph::new(Line::from(Span::styled(info, Style::default().fg(app.theme.fg_dim)))),
-            Rect { x: inner.x, y: inner.y + inner.height.saturating_sub(1), width: inner.width, height: 1 },
+            Paragraph::new(Line::from(Span::styled(
+                info,
+                Style::default().fg(app.theme.fg_dim),
+            ))),
+            Rect {
+                x: inner.x,
+                y: inner.y + inner.height.saturating_sub(1),
+                width: inner.width,
+                height: 1,
+            },
         );
     }
 }

@@ -2154,7 +2154,9 @@ impl App {
             PickerId::SearchLibrary => self.search_library_picks().len().saturating_sub(1),
             PickerId::Libraries => self.filtered_library_indices().len().saturating_sub(1),
             PickerId::SpotifySearch => self.spot_picks().len().saturating_sub(1),
-            PickerId::Equalizer => (EQ_PRESETS.len() + self.custom_eq_presets.len() + 1).saturating_sub(1),
+            PickerId::Equalizer => {
+                (EQ_PRESETS.len() + self.custom_eq_presets.len() + 1).saturating_sub(1)
+            }
             PickerId::SleepTimer => 8,
             PickerId::Crossfade => 5,
             // Read-only: nothing to select, so no cursor to move.
@@ -2649,13 +2651,17 @@ pub(crate) fn save_custom_eq_presets(presets: &[(String, [f32; 15])]) -> std::io
         m.insert("name".into(), toml::Value::String(name.clone()));
         m.insert(
             "gains".into(),
-            toml::Value::Array(gains.iter().map(|g| toml::Value::Float(*g as f64)).collect()),
+            toml::Value::Array(
+                gains
+                    .iter()
+                    .map(|g| toml::Value::Float(*g as f64))
+                    .collect(),
+            ),
         );
         arr.push(toml::Value::Table(m));
     }
     root.insert("preset".into(), toml::Value::Array(arr));
-    let text = toml::to_string_pretty(&toml::Value::Table(root))
-        .unwrap_or_else(|_| String::new());
+    let text = toml::to_string_pretty(&toml::Value::Table(root)).unwrap_or_else(|_| String::new());
     std::fs::write(path, text)
 }
 

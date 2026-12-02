@@ -58,7 +58,8 @@ impl ProviderRegistry {
                     "qobuz" | "tidal" | "yandex" | "xiaoyuzhou" | "plex" | "jellyfin" => {
                         Arc::new(UnconfiguredProvider::new(
                             spec,
-                            "configured, but this provider is not supported in this build yet".to_string(),
+                            "configured, but this provider is not supported in this build yet"
+                                .to_string(),
                         ))
                     }
                     _ => Arc::new(UnconfiguredProvider::new(
