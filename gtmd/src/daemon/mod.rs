@@ -3380,7 +3380,8 @@ impl Daemon {
 
     #[cfg(unix)]
     async fn sigterm() {
-        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
             s.recv().await;
         } else {
             std::future::pending::<()>().await;
@@ -4201,7 +4202,8 @@ impl Daemon {
             };
             let mut lines = tokio::io::BufReader::new(stdout).lines();
             while let Ok(Some(line)) = lines.next_line().await {
-                if line.contains("member=Notify") && line.contains("org.freedesktop.Notifications") {
+                if line.contains("member=Notify") && line.contains("org.freedesktop.Notifications")
+                {
                     Self::duck_notification(Arc::clone(&inner)).await;
                 }
             }

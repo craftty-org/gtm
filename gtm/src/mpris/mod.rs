@@ -13,11 +13,11 @@ use std::sync::Arc;
 
 use tokio::sync::{RwLock, broadcast};
 use tracing::{info, warn};
+use zbus::MatchRule;
 use zbus::connection::Builder;
 use zbus::fdo::DBusProxy;
 use zbus::interface;
 use zbus::message::Type as MsgType;
-use zbus::MatchRule;
 use zvariant::{ObjectPath, Value};
 
 use crate::shared::ipc::{DaemonEvent, DaemonReq};
@@ -544,7 +544,11 @@ fn playback_status_str(status: PlaybackStatus) -> &'static str {
     }
 }
 
-async fn emit_changes(conn: &zbus::Connection, state: &Arc<RwLock<DaemonState>>, event: &DaemonEvent) {
+async fn emit_changes(
+    conn: &zbus::Connection,
+    state: &Arc<RwLock<DaemonState>>,
+    event: &DaemonEvent,
+) {
     let names: &[&str] = match event {
         DaemonEvent::PlaybackStarted { .. } => {
             &["PlaybackStatus", "Metadata", "CanGoNext", "CanGoPrevious"]
@@ -672,7 +676,7 @@ async fn watch_other_players(
                     if msg.is_none() { break; }
                     continue;
                 };
-                let Some(header) = msg.header() else { continue };
+                let header = msg.header();
                 if header.message_type() != MsgType::Signal {
                     continue;
                 }

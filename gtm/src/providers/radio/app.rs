@@ -798,8 +798,16 @@ impl App {
             let url = format!("ytsearch1:{q}");
             let _ = self.cmd_tx.try_send(TuiCommand::YtDownload {
                 url,
-                title: if title.is_empty() { None } else { Some(title.to_string()) },
-                artist: if artist.is_empty() { None } else { Some(artist.to_string()) },
+                title: if title.is_empty() {
+                    None
+                } else {
+                    Some(title.to_string())
+                },
+                artist: if artist.is_empty() {
+                    None
+                } else {
+                    Some(artist.to_string())
+                },
             });
             n += 1;
         }

@@ -3169,7 +3169,9 @@ impl App {
 
         if top_id == Some(PickerId::EqualizerMixer) {
             match key.code {
-                KeyCode::Esc => { self.close_picker(); }
+                KeyCode::Esc => {
+                    self.close_picker();
+                }
                 KeyCode::Left | KeyCode::Char('h') => {
                     self.eq_mixer_band = self.eq_mixer_band.saturating_sub(1);
                 }
@@ -3197,7 +3199,8 @@ impl App {
                 }
                 KeyCode::Char('s') => {
                     let name = format!("Custom {}", self.custom_eq_presets.len() + 1);
-                    self.custom_eq_presets.push((name.clone(), self.eq_mixer_gains));
+                    self.custom_eq_presets
+                        .push((name.clone(), self.eq_mixer_gains));
                     let _ = crate::app::save_custom_eq_presets(&self.custom_eq_presets);
                     self.footer_notification = Some((
                         format!("Saved EQ preset: {name}"),
