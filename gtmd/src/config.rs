@@ -239,10 +239,9 @@ impl DaemonConfig {
         // Default library paths: data_dir/audio and user's Music directory
         let mut library_paths = vec![data_dir.join("audio")];
         if let Some(music) = dirs::audio_dir().or_else(|| dirs::home_dir().map(|h| h.join("Music")))
+            && music.exists()
         {
-            if music.exists() {
-                library_paths.push(music);
-            }
+            library_paths.push(music);
         }
         // Termux: also scan shared storage (/sdcard/Music)
         library_paths.extend(termux_music_dirs());
