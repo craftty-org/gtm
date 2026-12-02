@@ -14,7 +14,10 @@ use std::sync::Arc;
 use tokio::sync::{RwLock, broadcast};
 use tracing::{info, warn};
 use zbus::connection::Builder;
+use zbus::fdo::DBusProxy;
 use zbus::interface;
+use zbus::message::Type as MsgType;
+use zbus::MatchRule;
 use zvariant::{ObjectPath, Value};
 
 use crate::shared::ipc::{DaemonEvent, DaemonReq};
@@ -103,6 +106,7 @@ enum UserCommand {
     SetLoopStatus(String),
     SetVolume(f64),
     SetShuffle(bool),
+    OpenUri(String),
 }
 
 struct Player {
@@ -172,7 +176,9 @@ impl Player {
             .send(UserCommand::SetPosition(track_id.to_string(), position));
     }
 
-    async fn open_uri(&self, _uri: &str) {}
+    async fn open_uri(&self, uri: &str) {
+        let _ = self.cmd_tx.send(UserCommand::OpenUri(uri.to_string()));
+    }
 
     #[zbus(property)]
     async fn playback_status(&self) -> String {
@@ -222,44 +228,7 @@ impl Player {
     #[zbus(property)]
     async fn metadata(&self) -> HashMap<String, Value> {
         let state = self.state.read().await;
-        let mut meta = HashMap::new();
-        if let Some(ref track) = state.current_track {
-            let track_id = ObjectPath::try_from(format!("/gtm/track/{}", track.id))
-                .unwrap_or(ObjectPath::try_from("/gtm/track/0").unwrap());
-            meta.insert("mpris:trackid".into(), Value::ObjectPath(track_id));
-            meta.insert(
-                "mpris:length".into(),
-                Value::I64((track.duration * 1_000_000.0) as i64),
-            );
-            if !track.title.is_empty() {
-                meta.insert("xesam:title".into(), Value::Str(track.title.clone().into()));
-            }
-            if !track.artist.is_empty() {
-                meta.insert(
-                    "xesam:artist".into(),
-                    Value::Array(vec![Value::Str(track.artist.clone().into())].into()),
-                );
-            }
-            if !track.album.is_empty() {
-                meta.insert("xesam:album".into(), Value::Str(track.album.clone().into()));
-            }
-            if let Some(ref path) = track.cover_path {
-                meta.insert(
-                    "mpris:artUrl".into(),
-                    Value::Str(format!("file://{path}").into()),
-                );
-            }
-            if let Some(track_num) = track.track_number {
-                meta.insert("xesam:trackNumber".into(), Value::I32(track_num));
-            }
-            if let Some(year) = track.year {
-                meta.insert(
-                    "xesam:contentCreated".into(),
-                    Value::Str(format!("{year}-01-01T00:00:00").into()),
-                );
-            }
-        }
-        meta
+        metadata_from_state(&state)
     }
 
     #[zbus(property)]
@@ -345,6 +314,13 @@ pub async fn start(
     info!("mpris: registered on session bus as {BUS_NAME}");
 
     let cancel_rx = cancel_tx.subscribe();
+    let watch_req_tx = req_tx.clone();
+    let watch_conn = conn.clone();
+    let watch_cancel = cancel_tx.subscribe();
+    tokio::spawn(async move {
+        watch_other_players(watch_conn, watch_req_tx, watch_cancel).await;
+    });
+
     tokio::spawn(async move {
         let mut cancel_rx = cancel_rx;
 
@@ -413,6 +389,17 @@ pub async fn start(
                             let _ = cmd_req_tx.send(DaemonReq::ToggleShuffle);
                         }
                     }
+                    UserCommand::OpenUri(uri) => {
+                        let path = uri
+                            .strip_prefix("file://")
+                            .map(|p| p.to_string())
+                            .unwrap_or(uri);
+                        let _ = cmd_req_tx.send(DaemonReq::Play {
+                            path,
+                            start_pos: 0.0,
+                            queue_index: None,
+                        });
+                    }
                 }
             }
         });
@@ -428,8 +415,15 @@ pub async fn start(
                 result = event_rx.recv() => {
                     match result {
                         Ok(event) => {
+                            let prev_pos = state.read().await.time_pos;
                             apply_event(&state, &event).await;
-                            emit_changes(&conn, &event).await;
+                            if let DaemonEvent::PositionChanged { time_pos } = &event {
+                                if (*time_pos - prev_pos).abs() > 3.0 {
+                                    emit_seeked(&conn, (*time_pos * 1_000_000.0) as i64).await;
+                                }
+                            } else {
+                                emit_changes(&conn, &state, &event).await;
+                            }
                         }
                         Err(broadcast::error::RecvError::Lagged(n)) => {
                             warn!("mpris: event stream lagged by {n}");
@@ -495,7 +489,62 @@ async fn apply_event(state: &Arc<RwLock<DaemonState>>, event: &DaemonEvent) {
     }
 }
 
-async fn emit_changes(conn: &zbus::Connection, event: &DaemonEvent) {
+fn metadata_from_state(state: &DaemonState) -> HashMap<String, Value<'static>> {
+    let mut meta = HashMap::new();
+    let Some(ref track) = state.current_track else {
+        let no_track = ObjectPath::try_from("/org/mpris/MediaPlayer2/TrackList/NoTrack")
+            .unwrap_or(ObjectPath::try_from("/").unwrap());
+        meta.insert("mpris:trackid".into(), Value::ObjectPath(no_track));
+        return meta;
+    };
+    let track_id = ObjectPath::try_from(format!("/gtm/track/{}", track.id))
+        .unwrap_or(ObjectPath::try_from("/org/mpris/MediaPlayer2/TrackList/NoTrack").unwrap());
+    meta.insert("mpris:trackid".into(), Value::ObjectPath(track_id));
+    meta.insert(
+        "mpris:length".into(),
+        Value::I64((track.duration.max(0.0) * 1_000_000.0) as i64),
+    );
+    if !track.title.is_empty() {
+        meta.insert("xesam:title".into(), Value::Str(track.title.clone().into()));
+    }
+    if !track.artist.is_empty() {
+        meta.insert(
+            "xesam:artist".into(),
+            Value::Array(vec![Value::Str(track.artist.clone().into())].into()),
+        );
+    }
+    if !track.album.is_empty() {
+        meta.insert("xesam:album".into(), Value::Str(track.album.clone().into()));
+    }
+    if let Some(ref path) = track.cover_path {
+        let url = if path.starts_with("http://") || path.starts_with("https://") {
+            path.clone()
+        } else {
+            format!("file://{path}")
+        };
+        meta.insert("mpris:artUrl".into(), Value::Str(url.into()));
+    }
+    if let Some(track_num) = track.track_number {
+        meta.insert("xesam:trackNumber".into(), Value::I32(track_num));
+    }
+    if let Some(year) = track.year {
+        meta.insert(
+            "xesam:contentCreated".into(),
+            Value::Str(format!("{year}-01-01T00:00:00").into()),
+        );
+    }
+    meta
+}
+
+fn playback_status_str(status: PlaybackStatus) -> &'static str {
+    match status {
+        PlaybackStatus::Playing => "Playing",
+        PlaybackStatus::Paused => "Paused",
+        PlaybackStatus::Stopped | PlaybackStatus::Connecting => "Stopped",
+    }
+}
+
+async fn emit_changes(conn: &zbus::Connection, state: &Arc<RwLock<DaemonState>>, event: &DaemonEvent) {
     let names: &[&str] = match event {
         DaemonEvent::PlaybackStarted { .. } => {
             &["PlaybackStatus", "Metadata", "CanGoNext", "CanGoPrevious"]
@@ -508,23 +557,157 @@ async fn emit_changes(conn: &zbus::Connection, event: &DaemonEvent) {
         DaemonEvent::ShuffleChanged { .. } => &["Shuffle"],
         DaemonEvent::RepeatModeChanged { .. } => &["LoopStatus"],
         DaemonEvent::DurationChanged { .. } => &["Metadata"],
+        DaemonEvent::PositionChanged { .. } => return,
         _ => return,
     };
-    let mut changed = HashMap::new();
+
+    let s = state.read().await;
+    let mut changed: HashMap<String, Value<'static>> = HashMap::new();
+    let mut invalidated: Vec<String> = Vec::new();
     for name in names {
-        changed.insert((*name).to_string(), Value::new(0u8));
+        match *name {
+            "PlaybackStatus" => {
+                changed.insert(
+                    "PlaybackStatus".into(),
+                    Value::Str(playback_status_str(s.status).into()),
+                );
+            }
+            "Metadata" => {
+                invalidated.push("Metadata".to_string());
+            }
+            "Volume" => {
+                changed.insert("Volume".into(), Value::F64(volume_ratio(s.volume) as f64));
+            }
+            "Shuffle" => {
+                changed.insert("Shuffle".into(), Value::Bool(s.shuffle));
+            }
+            "LoopStatus" => {
+                changed.insert(
+                    "LoopStatus".into(),
+                    Value::Str(Player::loop_status_str(s.repeat).into()),
+                );
+            }
+            "Position" => {
+                changed.insert(
+                    "Position".into(),
+                    Value::I64((s.time_pos.max(0.0) * 1_000_000.0) as i64),
+                );
+            }
+            "CanGoNext" | "CanGoPrevious" | "CanPlay" | "CanPause" => {
+                changed.insert((*name).to_string(), Value::Bool(true));
+            }
+            _ => invalidated.push((*name).to_string()),
+        }
     }
-    let invalidated: Vec<String> = Vec::new();
+    drop(s);
     if let Err(e) = conn
         .emit_signal(
             None::<&str>,
             OBJECT_PATH,
             PROPERTY_IFACE,
             "PropertiesChanged",
-            &(changed, invalidated),
+            &("org.mpris.MediaPlayer2.Player", changed, invalidated),
         )
         .await
     {
         warn!("mpris: failed to emit PropertiesChanged: {e}");
+    }
+}
+
+async fn emit_seeked(conn: &zbus::Connection, position_us: i64) {
+    if let Err(e) = conn
+        .emit_signal(
+            None::<&str>,
+            OBJECT_PATH,
+            "org.mpris.MediaPlayer2.Player",
+            "Seeked",
+            &(position_us,),
+        )
+        .await
+    {
+        warn!("mpris: failed to emit Seeked: {e}");
+    }
+}
+
+async fn watch_other_players(
+    conn: zbus::Connection,
+    req_tx: tokio::sync::mpsc::UnboundedSender<DaemonReq>,
+    mut cancel: tokio::sync::broadcast::Receiver<()>,
+) {
+    let own = conn.unique_name().map(|n| n.to_string());
+    let dbus = match DBusProxy::new(&conn).await {
+        Ok(d) => d,
+        Err(e) => {
+            warn!("mpris: player watcher unavailable: {e}");
+            return;
+        }
+    };
+    let rule = match MatchRule::builder()
+        .msg_type(MsgType::Signal)
+        .interface("org.freedesktop.DBus.Properties")
+    {
+        Ok(b) => match b.member("PropertiesChanged") {
+            Ok(b) => b.build(),
+            Err(e) => {
+                warn!("mpris: player watcher rule: {e}");
+                return;
+            }
+        },
+        Err(e) => {
+            warn!("mpris: player watcher rule: {e}");
+            return;
+        }
+    };
+    if let Err(e) = dbus.add_match_rule(rule).await {
+        warn!("mpris: player watcher match rule: {e}");
+        return;
+    }
+    let mut stream = zbus::MessageStream::from(&conn);
+    use futures::stream::StreamExt;
+    loop {
+        tokio::select! {
+            _ = cancel.recv() => break,
+            msg = stream.next() => {
+                let Some(Ok(msg)) = msg else {
+                    if msg.is_none() { break; }
+                    continue;
+                };
+                let Some(header) = msg.header() else { continue };
+                if header.message_type() != MsgType::Signal {
+                    continue;
+                }
+                let sender = header.sender().map(|s| s.to_string());
+                if sender.is_some() && sender == own {
+                    continue;
+                }
+                if header.interface().map(|i| i.as_str()) != Some("org.freedesktop.DBus.Properties")
+                    || header.member().map(|m| m.as_str()) != Some("PropertiesChanged")
+                {
+                    continue;
+                }
+                let body = msg.body();
+                let Ok((iface, changed, _invalidated)) = body
+                    .deserialize::<(
+                        String,
+                        HashMap<String, zvariant::OwnedValue>,
+                        Vec<String>,
+                    )>()
+                else {
+                    continue;
+                };
+                if iface != "org.mpris.MediaPlayer2.Player" {
+                    continue;
+                }
+                let Some(status) = changed.get("PlaybackStatus") else {
+                    continue;
+                };
+                let Ok(status) = <&str>::try_from(status) else {
+                    continue;
+                };
+                if status == "Playing" {
+                    let _ = req_tx.send(DaemonReq::Pause);
+                }
+            }
+        }
     }
 }

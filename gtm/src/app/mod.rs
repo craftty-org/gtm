@@ -587,6 +587,9 @@ pub struct App {
     pub(crate) keybindings: Keybindings,
     pub(crate) prefs_keybindings: std::collections::HashMap<String, String>,
     pub theme_index: usize,
+    pub eq_mixer_gains: [f32; 15],
+    pub eq_mixer_band: usize,
+    pub custom_eq_presets: Vec<(String, [f32; 15])>,
     pub list_scroll: usize,
     /// Scroll offset for the left pane's category list.
     ///
@@ -1696,6 +1699,9 @@ impl App {
             keybindings,
             prefs_keybindings: prefs.keybindings.clone(),
             theme_index,
+            eq_mixer_gains: [0.0; 15],
+            eq_mixer_band: 0,
+            custom_eq_presets: load_custom_eq_presets(),
             list_scroll: 0,
             left_list_scroll: 0,
             viewport_items: 20,
@@ -2148,11 +2154,12 @@ impl App {
             PickerId::SearchLibrary => self.search_library_picks().len().saturating_sub(1),
             PickerId::Libraries => self.filtered_library_indices().len().saturating_sub(1),
             PickerId::SpotifySearch => self.spot_picks().len().saturating_sub(1),
-            PickerId::Equalizer => EQ_PRESETS.len().saturating_sub(1),
+            PickerId::Equalizer => (EQ_PRESETS.len() + self.custom_eq_presets.len() + 1).saturating_sub(1),
             PickerId::SleepTimer => 8,
             PickerId::Crossfade => 5,
             // Read-only: nothing to select, so no cursor to move.
             PickerId::TrackInfo => 0,
+            PickerId::EqualizerMixer => 0,
             PickerId::VisualizerPreset => VisualizerPreset::all().len().saturating_sub(1),
             PickerId::ProgressStyle => ProgressStyle::all().len().saturating_sub(1),
             PickerId::FooterPreset => self.footer_presets.len().saturating_sub(1),
@@ -2199,10 +2206,11 @@ impl App {
             PickerId::SearchLibrary => self.search_library_picks().len(),
             PickerId::Libraries => self.filtered_library_indices().len(),
             PickerId::SpotifySearch => self.spot_picks().len(),
-            PickerId::Equalizer => EQ_PRESETS.len(),
+            PickerId::Equalizer => EQ_PRESETS.len() + self.custom_eq_presets.len() + 1,
             PickerId::SleepTimer => 9,
             PickerId::Crossfade => 6,
             PickerId::TrackInfo => 0,
+            PickerId::EqualizerMixer => 0,
             PickerId::VisualizerPreset => VisualizerPreset::all().len(),
             PickerId::ProgressStyle => ProgressStyle::all().len(),
             PickerId::FooterPreset => self.footer_presets.len(),
@@ -2577,6 +2585,78 @@ impl App {
             }
         }
     }
+}
+
+fn custom_eq_path() -> std::path::PathBuf {
+    let base = std::env::var("XDG_CONFIG_HOME")
+        .ok()
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| {
+            std::env::var("HOME")
+                .map(|h| std::path::PathBuf::from(h).join(".config"))
+                .unwrap_or_else(|_| std::path::PathBuf::from("/tmp/.config"))
+        });
+    base.join("gtm").join("eq_presets.toml")
+}
+
+pub(crate) fn load_custom_eq_presets() -> Vec<(String, [f32; 15])> {
+    let Ok(text) = std::fs::read_to_string(custom_eq_path()) else {
+        return Vec::new();
+    };
+    let Ok(val) = toml::from_str::<toml::Value>(&text) else {
+        return Vec::new();
+    };
+    let Some(arr) = val.get("preset").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for p in arr {
+        let Some(name) = p.get("name").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let Some(gains) = p.get("gains").and_then(|v| v.as_array()) else {
+            continue;
+        };
+        if gains.len() != 15 {
+            continue;
+        }
+        let mut g = [0.0f32; 15];
+        let mut ok = true;
+        for (i, v) in gains.iter().enumerate() {
+            let Some(n) = v.as_float().or_else(|| v.as_integer().map(|i| i as f64)) else {
+                ok = false;
+                break;
+            };
+            g[i] = (n as f32).clamp(-12.0, 12.0);
+        }
+        if ok && !name.trim().is_empty() {
+            out.push((name.trim().to_string(), g));
+        }
+    }
+    out
+}
+
+pub(crate) fn save_custom_eq_presets(presets: &[(String, [f32; 15])]) -> std::io::Result<()> {
+    let path = custom_eq_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut root = toml::map::Map::new();
+    let mut arr = Vec::new();
+    for (name, gains) in presets {
+        let mut m = toml::map::Map::new();
+        m.insert("name".into(), toml::Value::String(name.clone()));
+        m.insert(
+            "gains".into(),
+            toml::Value::Array(gains.iter().map(|g| toml::Value::Float(*g as f64)).collect()),
+        );
+        arr.push(toml::Value::Table(m));
+    }
+    root.insert("preset".into(), toml::Value::Array(arr));
+    let text = toml::to_string_pretty(&toml::Value::Table(root))
+        .unwrap_or_else(|_| String::new());
+    std::fs::write(path, text)
 }
 
 pub mod cmd;

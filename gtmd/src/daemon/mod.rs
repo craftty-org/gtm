@@ -1558,7 +1558,7 @@ impl Cmd {
         Ok(DaemonRes::Ok)
     }
 
-    pub async fn set_volume(inner: &DaemonInner, volume: u8) -> Result<DaemonRes, CoreError> {
+    pub async fn set_volume_raw(inner: &DaemonInner, volume: u8) -> Result<DaemonRes, CoreError> {
         inner.mixer.lock().await.set_volume(volume)?;
         let muted = inner.state.read().await.mute;
         let mut state = inner.state.write().await;
@@ -1570,6 +1570,14 @@ impl Cmd {
         }
         Daemon::save_state(inner);
         Ok(DaemonRes::Ok)
+    }
+
+    pub async fn set_volume(inner: &DaemonInner, volume: u8) -> Result<DaemonRes, CoreError> {
+        inner
+            .duck_gen
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let _ = inner.duck_restore.lock().await.take();
+        Self::set_volume_raw(inner, volume).await
     }
 
     pub async fn get_volume(inner: &DaemonInner) -> Result<DaemonRes, CoreError> {
@@ -2057,6 +2065,10 @@ pub(crate) struct DaemonInner {
     /// so the accept loop cannot start against a channel that is about to close.
     #[cfg(feature = "mpris")]
     pub(crate) mpris: tokio::sync::Mutex<Option<MprisHandle>>,
+    /// Volume before notification ducking, restored after the duck window.
+    pub(crate) duck_restore: tokio::sync::Mutex<Option<u8>>,
+    /// Bumped on every duck so stale restore tasks do not undo a newer one.
+    pub(crate) duck_gen: std::sync::atomic::AtomicU64,
     pub(crate) event_tx: broadcast::Sender<DaemonEvent>,
     /// The reactive events last put on the wire, in order, so a client that
     /// connects mid-track is handed the current palette instead of waiting for
@@ -2649,6 +2661,8 @@ impl Daemon {
             cover_provider_override: tokio::sync::Mutex::new(None),
             #[cfg(feature = "mpris")]
             mpris: tokio::sync::Mutex::new(None),
+            duck_restore: tokio::sync::Mutex::new(None),
+            duck_gen: std::sync::atomic::AtomicU64::new(0),
             lyrics_manager: tokio::sync::Mutex::new(None),
             lastfm: std::sync::Arc::new(tokio::sync::Mutex::new(LastfmManager::new())),
             lastfm_loved: std::sync::Mutex::new(None),
@@ -2835,6 +2849,13 @@ impl Daemon {
                     Ok(handle) => *inner.mpris.lock().await = Some(handle),
                     Err(e) => warn!("mpris: failed to start D-Bus server: {e}"),
                 }
+            });
+        }
+
+        if self.inner.config.duck_notifications && !self.inner.config.test_mode {
+            let inner = Arc::clone(&self.inner);
+            tokio::spawn(async move {
+                Self::watch_notifications(inner).await;
             });
         }
 
@@ -3343,8 +3364,57 @@ impl Daemon {
                         Self::dispatch(inner, client_id, request_id, req, reply_tx).await;
                     });
                 }
+                _ = tokio::signal::ctrl_c() => {
+                    info!("received shutdown signal");
+                    self.shutdown().await;
+                    return Ok(());
+                }
+                _ = Self::sigterm() => {
+                    info!("received SIGTERM");
+                    self.shutdown().await;
+                    return Ok(());
+                }
             }
         }
+    }
+
+    #[cfg(unix)]
+    async fn sigterm() {
+        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            s.recv().await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    #[cfg(not(unix))]
+    async fn sigterm() {
+        std::future::pending::<()>().await;
+    }
+
+    async fn shutdown(&self) {
+        let mut state = self.inner.state.write().await;
+        if let Some(t) = state.current_track.clone() {
+            let pos = state.time_pos;
+            drop(state);
+            podcast::save_progress(&self.inner, &t.path, pos).await;
+            state = self.inner.state.write().await;
+        }
+        let saved = SavedState::from_state(&*state);
+        drop(state);
+        let _ = saved.save(&self.inner.config.state_file);
+        let _ = self.inner.event_tx.send(DaemonEvent::Custom {
+            name: "daemon_quitting".into(),
+            data: [].into(),
+        });
+        #[cfg(unix)]
+        if let Some(id) = self.inner.config.discord_id.clone() {
+            crate::discord::clear(&id).await;
+        }
+        let _ = std::fs::remove_file(&self.inner.config.socket_path);
+        let _ = std::fs::remove_file(&self.inner.config.socket_pulse_path);
+        let _ = std::fs::remove_file(resolve_pid_file());
+        info!("daemon shut down cleanly");
     }
 
     async fn background_scan(
@@ -4063,6 +4133,79 @@ impl Daemon {
                 });
                 Ok(DaemonRes::Ok)
             }
+        }
+    }
+
+    pub(crate) async fn duck_notification(inner: Arc<DaemonInner>) {
+        if !inner.config.duck_notifications {
+            return;
+        }
+        let (playing, muted, vol) = {
+            let s = inner.state.read().await;
+            (s.status == PlaybackStatus::Playing, s.mute, s.volume)
+        };
+        if !playing || muted || vol == 0 {
+            return;
+        }
+        let ducked = (vol / 3).clamp(5, vol.saturating_sub(1).max(5));
+        if ducked >= vol {
+            return;
+        }
+        let dgen = inner
+            .duck_gen
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            + 1;
+        {
+            let mut restore = inner.duck_restore.lock().await;
+            if restore.is_none() {
+                *restore = Some(vol);
+            }
+        }
+        let _ = Cmd::set_volume_raw(&inner, ducked).await;
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            if inner.duck_gen.load(std::sync::atomic::Ordering::SeqCst) != dgen {
+                return;
+            }
+            let restore = inner.duck_restore.lock().await.take();
+            if let Some(v) = restore {
+                let _ = Cmd::set_volume_raw(&inner, v).await;
+            }
+        });
+    }
+
+    async fn watch_notifications(inner: Arc<DaemonInner>) {
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = inner;
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use tokio::io::AsyncBufReadExt;
+            let mut cmd = tokio::process::Command::new("dbus-monitor");
+            cmd.arg("--session")
+                .arg("type='method_call',interface='org.freedesktop.Notifications',member='Notify'")
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null())
+                .kill_on_drop(true);
+            let mut child = match cmd.spawn() {
+                Ok(c) => c,
+                Err(e) => {
+                    warn!("notification ducking unavailable: {e}");
+                    return;
+                }
+            };
+            let Some(stdout) = child.stdout.take() else {
+                return;
+            };
+            let mut lines = tokio::io::BufReader::new(stdout).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.contains("member=Notify") && line.contains("org.freedesktop.Notifications") {
+                    Self::duck_notification(Arc::clone(&inner)).await;
+                }
+            }
+            let _ = child.wait().await;
         }
     }
 
