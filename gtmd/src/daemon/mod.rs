@@ -3759,6 +3759,7 @@ impl Daemon {
         req: &DaemonReq,
         _client_id: ClientId,
     ) -> Result<DaemonRes, CoreError> {
+        tracing::debug!(cmd = req.cmd_name(), "action");
         match req {
             DaemonReq::Play {
                 path,

@@ -11,6 +11,7 @@ const MANUAL_ADVANCE_HOLD: std::time::Duration = std::time::Duration::from_secs(
 
 impl App {
     pub(crate) fn handle_command(&mut self, cmd: TuiCommand) {
+        tracing::debug!(cmd = ?cmd, "action");
         // All IPC calls are spawned as background tasks to avoid blocking the UI loop.
         let client = self.client.clone();
         let ipc_tx = self.ipc_tx.clone();
