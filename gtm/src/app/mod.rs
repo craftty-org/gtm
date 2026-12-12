@@ -2131,6 +2131,7 @@ impl App {
     /// action's human label; `key` is what the user actually pressed, used
     /// instead when `footer_key_action` is `Keys`.
     fn set_last_action(&mut self, name: &str, key: &KeyEvent) {
+        tracing::debug!(action = name, key = %format_key_event(key), "ui action");
         let label = match self.footer_key_action {
             FooterKeyAction::Action => name.to_string(),
             FooterKeyAction::Keys => format_key_event(key),
