@@ -595,9 +595,22 @@ impl App {
         let tracks: Vec<TrackInfo> = filtered.iter().map(|t| (*t).clone()).collect();
         let path = tracks[idx].path.clone();
         let c = self.client.clone();
+        let ipc = self.ipc_tx.clone();
+        let cmd = self.cmd_tx.clone();
         tokio::spawn(async move {
-            let _ = c.queue().set(tracks).await;
-            let _ = c.play_at(&path, 0.0, Some(idx)).await;
+            if let Err(e) = c.queue().set(tracks).await {
+                let _ = ipc.send(IpcResult::Error(e.to_string()));
+                return;
+            }
+            // Route playback through the normal TuiCommand path so play/status
+            // handling (e.g. Spotify "connecting" state) stays identical to
+            // other play actions.
+            let _ = cmd
+                .send(TuiCommand::Play {
+                    path,
+                    queue_index: Some(idx),
+                })
+                .await;
         });
     }
 

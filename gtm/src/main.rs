@@ -48,7 +48,9 @@ fn main() {
         println!();
     } else {
         // No subcommand, no --cli → launch the TUI
+        gtm::resume::report();
         let res = ui::run_tui(args.socket, None);
+        gtm::resume::clear();
         if let Err(e) = res {
             eprintln!("Error: {e}");
             std::process::exit(1);
