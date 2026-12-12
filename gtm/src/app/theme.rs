@@ -73,6 +73,7 @@ impl App {
             auto_fetch_lyrics: self.auto_fetch_lyrics,
             context_aware_eq: self.context_aware_eq,
             icon_style: self.icon_style.clone(),
+            icon_font: self.icon_font.clone(),
             hide_footer: self.hide_footer,
             left_pane_lists: self.left_pane_lists.clone(),
             show_preview: self.show_preview,
@@ -380,6 +381,24 @@ impl App {
             "Theme",
             format!("Theme: {}{}", name, light),
             NotificationKind::Info,
+        );
+    }
+
+    /// Cycle icon glyph font/protocol set (Spotify <-> Lineto) and persist.
+    pub(crate) fn cycle_icon_font(&mut self) {
+        use crate::glyphs::IconFont;
+        let next = match IconFont::from_str_lossy(&self.icon_font) {
+            IconFont::Spotify => IconFont::Lineto,
+            IconFont::Lineto => IconFont::Spotify,
+        };
+        self.icon_font = next.as_str().to_string();
+        save_prefs(&self.current_prefs());
+        self.notify_titled(
+            "Icons",
+            format!("Icon font: {}", self.icon_font),
+            NotificationKind::Info,
+            true,
+            NotifType::Prefs,
         );
     }
 

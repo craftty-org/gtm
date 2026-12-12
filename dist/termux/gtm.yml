@@ -1,6 +1,6 @@
 control:
     Package: gtm
-    Version: 0.2.99
+    Version: 0.3.0
     Architecture: aarch64
     Maintainer: prjctimg <prjctimg@outlook.com>
     Depends: libpulseaudio
