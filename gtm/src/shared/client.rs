@@ -51,6 +51,15 @@ pub struct LibrarySyncStatus {
     pub total: usize,
 }
 
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct ResumeSnapshotData {
+    #[serde(default)]
+    pub v: u8,
+    pub state: DaemonState,
+    pub queue: Vec<TrackInfo>,
+    pub cursor: u32,
+}
+
 struct PendingRequest {
     req: DaemonReq,
     response_tx: Option<oneshot::Sender<Result<DaemonRes>>>,
@@ -586,6 +595,13 @@ impl DaemonClient {
             DaemonRes::Error { message, .. } => Err(CoreError::Daemon(message)),
             _ => Err(unexpected(&res)),
         }
+    }
+
+    /// Fetch and decode the compact resume snapshot.
+    pub async fn get_resume_snapshot_decoded(&self) -> Result<ResumeSnapshotData> {
+        let bytes = self.get_resume_snapshot().await?;
+        rmp_serde::from_slice(&bytes)
+            .map_err(|e| CoreError::Daemon(format!("resume snapshot decode: {e}")))
     }
 
     /// Fetch an image URL as base64 cover bytes.

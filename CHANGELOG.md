@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.0] - 2026-12-12
+
+### ✨ Added
+- **Compact binary resume snapshot (IPC):** `get_resume_snapshot` returns a base64 msgpack snapshot (lite state + queue + cursor) for one-RTT client resume; TUI startup now consumes it for fast hydration.
+- **Program Resume Protocol (Superlogical OSC 7577):** gtm reports/clears a signed resume command when `OSC7577_TOKEN` is present.
+- **Icon font/glyph protocol selection:** configurable `icon_font` (`spotify` default, `lineto` option) with shipped font assets and centralized glyph map.
+
+### 🐛 Fixed
+- **Play action path unified:** library play now sets queue context then routes playback through the normal `TuiCommand::Play` path (same status/connecting behavior as other play actions).
+- **Now-playing cover determinism:** cover protocol is rebuilt on Zen/normal transitions so stale protocol state doesn't leave the cover blank after layout changes.
+- **Local-only Library list:** Library tracks view shows local songs only; remote/provider tracks remain in their source views.
+- **Left-pane source visibility:** unconfigured/setup-missing sources are hidden (Spotify hidden until linked).
+- **Cover metadata extraction:** avoid duplicate embedded-cover reads when library/path probes target the same file.
+- **Queue provider URI handling:** provider URIs (`spotify:`, `podcast://`, `radio://`, `youtube:`) are no longer filesystem-probed as local paths.
+
+### ♻️ Changed
+- **Debug action logging:** gtmd logs handled request command names; gtm logs command/UI actions in debug logs.
+
 ## [0.2.99] - 2026-11-25
 
 ### 🐛 Fixed
