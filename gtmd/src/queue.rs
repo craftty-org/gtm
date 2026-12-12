@@ -29,26 +29,31 @@ pub fn resolve_track(path: &str) -> TrackInfo {
         .unwrap_or("")
         .to_string();
 
-    // Remote provider URIs (e.g. `spotify:track:...`) have no filesystem
-    // metadata: label them by provider instead of surfacing the raw URI in
-    // the queue / now-playing widget. Streaming code (queue_stream, remote
-    // resolve) overwrites this with the real title once playback starts.
+    // Remote/provider URIs have no filesystem metadata: label them from the
+    // URI instead of probing disk and falling back to a meaningless stem.
+    // Streaming/resolve code overwrites this with real metadata once known.
     if path_str.starts_with("spotify:") {
         return TrackInfo {
             id: 0,
             title: gtm::shared::spotify::pretty_id(&path_str),
             path: path_str,
-            artist: String::new(),
-            album: String::new(),
-            duration: 0.0,
-            track_number: None,
-            genre: String::new(),
-            year: None,
-            bitrate: None,
-            samplerate: None,
-            hash: String::new(),
-            cover_path: None,
-            favourite: false,
+            ..Default::default()
+        };
+    }
+    if path_str.starts_with("podcast://")
+        || path_str.starts_with("radio://")
+        || path_str.starts_with("youtube:")
+    {
+        let title = Path::new(&path_str)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&path_str)
+            .to_string();
+        return TrackInfo {
+            id: 0,
+            title,
+            path: path_str,
             ..Default::default()
         };
     }
@@ -251,8 +256,8 @@ fn insert_at(state: &mut DaemonState, track: TrackInfo, pos: usize) -> bool {
 /// Returns the entry now in the queue, which for a path that was already
 /// queued is the pre-existing copy rather than a new one.
 pub fn add(state: &mut DaemonState, path: &str, position: Option<u64>) -> TrackInfo {
-    let mut added = add_many(state, &[path.to_string()], position);
-    added.pop().expect("add_many returns one entry per path")
+    let mut at = insert_base(state, position);
+    place(state, resolve_track(path), &mut at, position)
 }
 
 /// Index the next inserted entry lands at, given an optional explicit

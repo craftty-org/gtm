@@ -686,6 +686,8 @@ pub enum DaemonReq {
     /// from the returned state. Used for the client's periodic background
     /// refresh so the daemon does not re-serialize the library every second.
     GetStatusLite,
+    /// Compact binary (msgpack, base64) snapshot for fast client resume.
+    GetResumeSnapshot,
     CheckHealth,
     Ping,
     Quit,
@@ -802,6 +804,7 @@ impl DaemonReq {
             DaemonReq::RadioTrackCover { .. } => "radio_track_cover",
             DaemonReq::GetStatus => "get_status",
             DaemonReq::GetStatusLite => "get_status_lite",
+            DaemonReq::GetResumeSnapshot => "get_resume_snapshot",
             DaemonReq::CheckHealth => "check_health",
             DaemonReq::Ping => "ping",
             DaemonReq::Quit => "quit",
@@ -948,6 +951,7 @@ impl DaemonReq {
             }
             "get_status" => DaemonReq::GetStatus,
             "get_status_lite" => DaemonReq::GetStatusLite,
+            "get_resume_snapshot" => DaemonReq::GetResumeSnapshot,
             "check_health" => DaemonReq::CheckHealth,
             "ping" => DaemonReq::Ping,
             "quit" => DaemonReq::Quit,
