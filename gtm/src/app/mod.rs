@@ -555,6 +555,8 @@ pub struct App {
     pub context_aware_eq: bool,
     /// Icon style for command palette: "mdi" (Material Design Icons) or "emoji"
     pub icon_style: String,
+    /// Icon glyph font/protocol set (spotify|lineto).
+    pub icon_font: String,
     pub yt_search_loading: bool,
     pub yt_search_debounce: Option<std::time::Instant>,
     pub search_deadline: Option<std::time::Instant>,
@@ -1664,6 +1666,7 @@ impl App {
             auto_fetch_lyrics: prefs.auto_fetch_lyrics,
             context_aware_eq: prefs.context_aware_eq,
             icon_style: prefs.icon_style.clone(),
+            icon_font: prefs.icon_font.clone(),
             pending_delete: None,
             pending_prompt: None,
             yt_search_loading: false,
@@ -1849,6 +1852,10 @@ impl App {
 
     pub fn send_high(&self, cmd: TuiCommand) {
         let _ = self.pri_cmd_tx.send(cmd);
+    }
+
+    pub fn icon_glyphs(&self) -> &'static crate::glyphs::GlyphSet {
+        crate::glyphs::set(crate::glyphs::IconFont::from_str_lossy(&self.icon_font))
     }
 
     /// Whether Zen claims `key` for itself instead of letting the normal

@@ -254,6 +254,11 @@ impl CommandPalette {
                 hint: "cycle theme",
             },
             Command {
+                label: "Cycle Icon Font",
+                keys: "",
+                hint: "cycle icon font",
+            },
+            Command {
                 label: "Cycle Sort",
                 keys: "Alt+S",
                 hint: "cycle sort",

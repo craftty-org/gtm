@@ -3815,6 +3815,9 @@ impl App {
                                 } else if action == "cycle theme" {
                                     self.pickers.close_top();
                                     self.toggle_theme();
+                                } else if action == "cycle icon font" {
+                                    self.pickers.close_top();
+                                    self.cycle_icon_font();
                                 } else if action == "cycle sort" {
                                     self.pickers.close_top();
                                     self.cycle_track_sort();

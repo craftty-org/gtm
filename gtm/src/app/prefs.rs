@@ -53,6 +53,10 @@ pub(crate) fn default_icon_style() -> String {
     "mdi".to_string()
 }
 
+pub(crate) fn default_icon_font() -> String {
+    "spotify".to_string()
+}
+
 pub(crate) fn left_pane_defaults() -> Vec<String> {
     LIBRARY_CATEGORIES.iter().map(|s| s.to_string()).collect()
 }
@@ -133,6 +137,9 @@ pub struct Prefs {
     pub(crate) context_aware_eq: bool,
     #[serde(default = "default_icon_style")]
     pub(crate) icon_style: String,
+    /// Icon glyph font/protocol set (spotify|lineto).
+    #[serde(default = "default_icon_font")]
+    pub(crate) icon_font: String,
     #[serde(default)]
     pub(crate) hide_footer: bool,
     /// Library category names offered, in display order. The list itself lives
@@ -309,6 +316,7 @@ impl Default for Prefs {
             auto_fetch_lyrics: default_fetch_lyrics(),
             context_aware_eq: false,
             icon_style: default_icon_style(),
+            icon_font: default_icon_font(),
             hide_footer: false,
             left_pane_lists: left_pane_defaults(),
             show_preview: true,

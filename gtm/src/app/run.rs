@@ -143,6 +143,7 @@ impl App {
 
         // Hide footer
         self.hide_footer = prefs.hide_footer;
+        self.icon_font = prefs.icon_font.clone();
 
         // Left-pane lists + preview toggle (sanitized: unknown names dropped,
         // empty falls back to the full set; active category clamped in).
@@ -463,6 +464,17 @@ impl App {
         let init_deadline = tokio::time::Instant::now() + Duration::from_millis(500);
         let mut got_status = false;
         let mut cover_requested = false;
+
+        // Fast resume path: compact binary snapshot (state + queue + cursor).
+        if let Ok(snap) = self.client.get_resume_snapshot_decoded().await {
+            let mut state = snap.state;
+            state.queue = snap.queue.clone();
+            state.queue_cursor = snap.cursor;
+            self.queue.cache = snap.queue;
+            self.queue.cursor = snap.cursor;
+            self.apply_refresh_done(state, None, None).await;
+            got_status = true;
+        }
         while tokio::time::Instant::now() < init_deadline {
             for ev in self.client.drain().await {
                 self.state.apply_event(&ev);
