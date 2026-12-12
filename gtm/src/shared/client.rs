@@ -570,6 +570,24 @@ impl DaemonClient {
         }
     }
 
+    /// Fetch a compact binary resume snapshot (msgpack payload, base64 over
+    /// JSON IPC). The client can decode this to restore state/queue in one RTT.
+    pub async fn get_resume_snapshot(&self) -> Result<Vec<u8>> {
+        let res = self.send_raw(DaemonReq::GetResumeSnapshot).await?;
+        match res {
+            DaemonRes::Value { value } => {
+                let b64 = value
+                    .as_str()
+                    .ok_or_else(|| CoreError::Daemon("resume snapshot: expected string".into()))?;
+                base64::engine::general_purpose::STANDARD
+                    .decode(b64)
+                    .map_err(|e| CoreError::Daemon(format!("resume snapshot decode: {e}")))
+            }
+            DaemonRes::Error { message, .. } => Err(CoreError::Daemon(message)),
+            _ => Err(unexpected(&res)),
+        }
+    }
+
     /// Fetch an image URL as base64 cover bytes.
     ///
     /// Takes any URL, not just a Spotify one: a chart row's artwork is a plain

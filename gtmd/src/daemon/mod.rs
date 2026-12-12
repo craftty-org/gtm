@@ -1947,6 +1947,33 @@ impl Cmd {
         Self::status_snapshot(inner, true).await
     }
 
+    /// Compact binary snapshot for client resume: msgpack-encoded payload
+    /// (base64-wrapped for JSON IPC transport) containing lite status, queue,
+    /// and queue cursor in a single round trip.
+    pub async fn get_resume_snapshot(inner: &DaemonInner) -> Result<DaemonRes, CoreError> {
+        let DaemonRes::Status { state } = Self::status_snapshot(inner, true).await? else {
+            return Ok(DaemonRes::Error {
+                message: "resume snapshot: unexpected status response".into(),
+            });
+        };
+        let (queue, cursor) = {
+            let st = inner.state.read().await;
+            queue::visible(&st)
+        };
+        let payload = serde_json::json!({
+            "v": 1,
+            "state": state,
+            "queue": queue,
+            "cursor": cursor,
+        });
+        let bytes = rmp_serde::to_vec_named(&payload)
+            .map_err(|e| CoreError::Daemon(format!("resume snapshot encode: {e}")))?;
+        let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+        Ok(DaemonRes::Value {
+            value: serde_json::Value::String(b64),
+        })
+    }
+
     pub async fn check_health(inner: &DaemonInner) -> Result<DaemonRes, CoreError> {
         let h = &inner.health;
         let mut components = Vec::new();
@@ -4075,6 +4102,7 @@ impl Daemon {
             DaemonReq::ClearCache { what } => Cmd::clear_cache(inner, *what).await,
             DaemonReq::GetStatus => Cmd::get_status(inner).await,
             DaemonReq::GetStatusLite => Cmd::get_status_lite(inner).await,
+            DaemonReq::GetResumeSnapshot => Cmd::get_resume_snapshot(inner).await,
             DaemonReq::CheckHealth => Cmd::check_health(inner).await,
             DaemonReq::Ping => Ok(DaemonRes::Pong),
             DaemonReq::Queue { action } => Queue::handle(inner, action).await,

@@ -925,6 +925,16 @@ impl App {
         // ask for them on the way in rather than showing the placeholder to
         // full screen.
         self.fetch_np_cover();
+        // Rebuild the stateful protocol for the new layout. ratatui-image
+        // protocols cache encoding for a given area; switching between the
+        // normal now-playing pane and the fullscreen Zen surface changes the
+        // render area dramatically, and a stale protocol can leave the cover
+        // blank until another resize/rebuild happens.
+        if self.np_cover.image.is_some() {
+            self.cover_sync();
+        }
+        self.cover_art_dirty = true;
+        self.data_dirty = true;
     }
 
     /// Switch the album/artist/genre lists between rows and a cover grid.

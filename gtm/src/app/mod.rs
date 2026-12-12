@@ -1894,6 +1894,12 @@ impl App {
                 // the next tick happened to run.
                 self.zen = false;
                 self.daydreaming = false;
+                // Rebuild the cover protocol for the normal layout.
+                if self.np_cover.image.is_some() {
+                    self.cover_sync();
+                }
+                self.cover_art_dirty = true;
+                self.data_dirty = true;
                 self.set_last_action("Leave Zen Mode", &key);
             }
             event::KeyCode::Tab => {
