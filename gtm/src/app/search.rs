@@ -1,6 +1,16 @@
 use crate::app::*;
 use crate::providers::charts::ChartTrack;
 
+fn is_local_track(t: &TrackInfo) -> bool {
+    let p = t.path.as_str();
+    !(p.starts_with("spotify:")
+        || p.starts_with("podcast://")
+        || p.starts_with("radio://")
+        || p.starts_with("youtube:")
+        || p.starts_with("http://")
+        || p.starts_with("https://"))
+}
+
 impl App {
     /// Virtual action rows (Play All / Shuffle) prepended to a Spotify playlist
     /// drill-down track list.
@@ -189,6 +199,15 @@ impl App {
         }
     }
 
+    /// Whether a left-pane source/category is configured and should be shown.
+    pub fn source_visible(&self, idx: usize) -> bool {
+        match idx {
+            LIB_SPOTIFY => self.spotify.status.as_ref().is_some_and(|s| s.linked),
+            // Local/library/playlists/radio/charts/podcasts are available by default.
+            _ => true,
+        }
+    }
+
     /// Raw indices into `LIBRARY_CATEGORIES` that are currently visible,
     /// in the user's configured display order. Indices stay stable so every
     /// hardcoded `library_category == N` comparison keeps working.
@@ -197,12 +216,20 @@ impl App {
         for name in &self.left_pane_lists {
             if let Some(i) = LIB_CATEGORIES.iter().position(|c| c == name)
                 && !out.contains(&i)
+                && self.source_visible(i)
             {
                 out.push(i);
             }
         }
         if out.is_empty() {
-            (0..LIB_CATEGORIES.len()).collect()
+            let fallback: Vec<usize> = (0..LIB_CATEGORIES.len())
+                .filter(|&i| self.source_visible(i))
+                .collect();
+            if fallback.is_empty() {
+                vec![LIB_ALL]
+            } else {
+                fallback
+            }
         } else {
             out
         }
@@ -370,17 +397,15 @@ impl App {
         self.playlist_tracks_gen = self.playlist_tracks_gen.wrapping_add(1);
     }
 
-    /// Every track the Library view's Tracks list shows, local and remote.
+    /// Tracks shown in the local Library view.
     ///
-    /// Deduplicated by path, which is the identity both halves agree on: a
-    /// local row is keyed by its file and a playlist row by its provider uri,
-    /// so a track that is both is one row rather than two.
+    /// Local-only by design: remote/provider tracks (Spotify playlists, etc.)
+    /// stay in their own source views.
     pub fn library_tracks(&self) -> Vec<&TrackInfo> {
         let mut seen = std::collections::HashSet::new();
         self.tracks_cache
             .iter()
-            .chain(self.playlist_union().iter())
-            .filter(|t| !t.path.is_empty() && seen.insert(t.path.as_str()))
+            .filter(|t| is_local_track(t) && !t.path.is_empty() && seen.insert(t.path.as_str()))
             .collect()
     }
 
