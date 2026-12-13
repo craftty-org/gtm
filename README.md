@@ -110,6 +110,17 @@ yay -S gtm-player-bin
 paru -S gtm-player-bin
 ```
 
+### Install from Fedora COPR 
+
+`gtm` is now available in the Fedora COPR repository.
+
+Install via:
+
+```bash
+sudo dnf copr enable vaishnavs/gtm
+sudo dnf install dnf
+```
+
 ## Documentation
 
 - [gtmd.dev](https://gtmd.dev)
