@@ -956,6 +956,7 @@ impl Cmd {
             state.radio_title = None;
         }
         let icy_slot = inner.icy_title.clone();
+        let cache_dir = inner.config.cache_dir.clone();
         let dur = {
             // The transport goes to the mixer as a reader, not as a decoded
             // source. Decoding it on the output callback meant every network
@@ -963,11 +964,17 @@ impl Cmd {
             // device underran with it. The ring primes to a full second and a
             // half before `play`, so playback starts on buffered audio rather
             // than on whatever the first read happened to deliver.
-            let opened =
-                tokio::task::spawn_blocking(move || open_remote_stream(&url, live, Some(icy_slot)))
-                    .await
-                    .map_err(|e| CoreError::Daemon(format!("spawn_blocking: {e}")))?
-                    .map_err(|e| CoreError::Daemon(format!("stream: {e}")))?;
+            let opened = tokio::task::spawn_blocking(move || {
+                if live {
+                    open_remote_stream(&url, live, Some(icy_slot))
+                } else {
+                    crate::remote::open_cached_stream(&url, &cache_dir)
+                        .map_err(|e| gtm::audio::AudioError::DecodeError(format!("stream {url}: {e}")))
+                }
+            })
+            .await
+            .map_err(|e| CoreError::Daemon(format!("spawn_blocking: {e}")))?
+            .map_err(|e| CoreError::Daemon(format!("stream: {e}")))?;
             let mut mixer = inner.mixer.lock().await;
             mixer.load_active_reader(opened.0, Some(opened.1), start_pos)?;
             mixer.play()?;
@@ -1951,21 +1958,30 @@ impl Cmd {
     /// (base64-wrapped for JSON IPC transport) containing lite status, queue,
     /// and queue cursor in a single round trip.
     pub async fn get_resume_snapshot(inner: &DaemonInner) -> Result<DaemonRes, CoreError> {
-        let DaemonRes::Status { state } = Self::status_snapshot(inner, true).await? else {
-            return Ok(DaemonRes::Error {
-                message: "resume snapshot: unexpected status response".into(),
-            });
-        };
-        let (queue, cursor) = {
+        let (mut state, queue, cursor) = {
             let st = inner.state.read().await;
-            queue::visible(&st)
+            let mut snap = st.clone();
+            let (queue, cursor) = queue::visible(&st);
+            snap.default_list.clear();
+            snap.audio_levels.clear();
+            snap.wave_samples.clear();
+            snap.queue.clear();
+            (snap, queue, cursor)
         };
-        let payload = serde_json::json!({
-            "v": 1,
-            "state": state,
-            "queue": queue,
-            "cursor": cursor,
-        });
+        state.queue_cursor = cursor;
+        #[derive(serde::Serialize)]
+        struct Snap<'a> {
+            v: u8,
+            state: &'a DaemonState,
+            queue: &'a [TrackInfo],
+            cursor: u32,
+        }
+        let payload = Snap {
+            v: 1,
+            state: &state,
+            queue: &queue,
+            cursor,
+        };
         let bytes = rmp_serde::to_vec_named(&payload)
             .map_err(|e| CoreError::Daemon(format!("resume snapshot encode: {e}")))?;
         let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
@@ -2559,6 +2575,13 @@ impl Daemon {
         {
             info!("loaded saved state from {}", config.state_file.display());
             saved.apply_to(&mut initial_state);
+            if !config.resume_on_start {
+                initial_state.current_track = None;
+                initial_state.source.clear();
+                initial_state.time_pos = 0.0;
+                initial_state.duration = 0.0;
+                initial_state.status = PlaybackStatus::Stopped;
+            }
         }
 
         // The real mixer build (PulseAudio connect, device enumeration, and on
@@ -3161,18 +3184,27 @@ impl Daemon {
             // playback; the queue is persisted on disk and survives restarts.
         });
 
-        // Restore exactly as the user left it: if the saved state carried a
-        // `current_track`, load it at the saved position so the UI has something
-        // to show. Never auto-play on cold start / daemon startup; playback
-        // requires an explicit play command from the user.
+        // Restore the last track only when explicitly configured. Never
+        // auto-play on startup; playback requires an explicit user action.
         let resume_inner = Arc::clone(&self.inner);
         tokio::spawn(async move {
+            let resume = resume_inner.config.resume_on_start;
             let (path, start_pos) = {
-                let state = resume_inner.state.read().await;
-                match &state.current_track {
-                    Some(t) => (t.path.clone(), state.time_pos),
-                    None => return,
+                let mut state = resume_inner.state.write().await;
+                let Some(t) = state.current_track.clone() else {
+                    return;
+                };
+                if !resume {
+                    state.status = PlaybackStatus::Stopped;
+                    state.time_pos = 0.0;
+                    state.current_track = None;
+                    state.duration = 0.0;
+                    drop(state);
+                    Daemon::push_event(&resume_inner, DaemonEvent::PlaybackStopped);
+                    Self::save_state(&resume_inner);
+                    return;
                 }
+                (t.path.clone(), state.time_pos)
             };
             // Wait for the Spotify link, because a saved `spotify:` row that
             // finds an unlinked manager does not fail: it falls back to yt-dlp,
@@ -3187,7 +3219,7 @@ impl Daemon {
                     let _ = tokio::time::timeout(Duration::from_secs(20), linked.changed()).await;
                 }
             }
-            // Always restore (load, don't play) on startup.
+            // Restore (load, don't play) on startup when configured.
             let res = Cmd::restore(&resume_inner, &path, start_pos).await;
             // Both shapes are a failed resume. `Cmd::play` reports most of its
             // refusals as `Ok(DaemonRes::Error)` rather than `Err`, so matching
@@ -5005,8 +5037,14 @@ impl Daemon {
             let url = resolved.url;
             let live = resolved.live;
             let open_url = url.clone();
+            let cache_dir = inner.config.cache_dir.clone();
             let opened = match tokio::task::spawn_blocking(move || {
-                open_remote_stream(&open_url, live, None)
+                if live {
+                    open_remote_stream(&open_url, live, None)
+                } else {
+                    crate::remote::open_cached_stream(&open_url, &cache_dir)
+                        .map_err(|e| gtm::audio::AudioError::DecodeError(format!("stream {open_url}: {e}")))
+                }
             })
             .await
             {
