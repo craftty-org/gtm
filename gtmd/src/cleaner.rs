@@ -15,6 +15,9 @@ fn noise_patterns() -> &'static [Regex] {
             // Bracketed tags. `explicit`/`clean` are deliberately only removed
             // here, never as bare words, so "Some Clean Song" survives.
             r"(?i)[\(\[]\s*(?:explicit|clean|official(?:\s+audio|\s+music\s+video|\s+video|\s+lyric\s+video|\s+visualizer)?|lyric\s*video|audio|video|music\s+video)\s*[\)\]]",
+            // Distributor/site bloat tags in filenames/titles.
+            r"(?i)[\(\[]\s*(?:www\.)?songslover\.[a-z]{2,}\s*[\)\]]",
+            r"(?i)\b(?:www\.)?songslover\.[a-z]{2,}\b",
             // Multi-word phrases, longest first. These must run before the
             // single-word pass so "Audio Only" does not become "Only".
             r"(?i)\b(?:official\s+music\s+video|official\s+lyric\s+video|official\s+visualizer|official\s+audio|official\s+video|radio\s+edit|album\s+version|single\s+version|lyrics\s*video|lyric\s*video|music\s+video|with\s+lyrics|audio\s+only|full\s+album|full\s+track|various\s+artists?|remaster(?:ed)?)\b",
@@ -317,6 +320,20 @@ mod tests {
     #[test]
     fn test_sanitize_filename() {
         assert_eq!(sanitize_filename("Song: Title? Yes!"), "Song_ Title_ Yes!");
+    }
+
+    #[test]
+    fn strip_distributor_bloat() {
+        let (_, title) = clean_youtube_title("01. 9 Mile - (SongsLover.com)");
+        assert_eq!(title, "01. 9 Mile");
+        let (_, title) = clean_youtube_title("Track Name - (www.SongsLover.pk)");
+        assert_eq!(title, "Track Name");
+        let (_, title) = clean_youtube_title("03 Photograph - (www.SongsLover.club)");
+        assert_eq!(title, "03 Photograph");
+        let (_, title) = clean_youtube_title("09. Footprints - (www.SongsLover.cc)");
+        assert_eq!(title, "09. Footprints");
+        let (_, title) = clean_youtube_title("Song (SongsLover.com)");
+        assert_eq!(title, "Song");
     }
 
     #[test]
