@@ -421,7 +421,10 @@ impl CachedReopen {
         if self.final_path.is_file() {
             return Ok(Box::new(File::open(&self.final_path)?));
         }
-        Ok(Box::new(GrowingFileReader::open(&self.part_path, self.state.clone())?))
+        Ok(Box::new(GrowingFileReader::open(
+            &self.part_path,
+            self.state.clone(),
+        )?))
     }
 }
 
@@ -512,7 +515,10 @@ pub fn open_cached_stream(
     }
 
     let state = new_grow();
-    downloads().lock().unwrap().insert(url.to_string(), state.clone());
+    downloads()
+        .lock()
+        .unwrap()
+        .insert(url.to_string(), state.clone());
     // Seed with an initial chunk so the decoder can probe format quickly.
     let mut buf = vec![0u8; STREAM_CHUNK];
     let mut seeded = 0usize;
@@ -540,7 +546,8 @@ pub fn open_cached_stream(
         mark_done(&state);
         downloads().lock().unwrap().remove(url);
         let reader = File::open(&final_path)?;
-        let reopen = Box::new(CachedReopen::new(final_path, part_path, state)) as Box<dyn StreamingReopen>;
+        let reopen =
+            Box::new(CachedReopen::new(final_path, part_path, state)) as Box<dyn StreamingReopen>;
         return Ok((Box::new(reader), reopen));
     }
 
@@ -576,7 +583,10 @@ pub fn open_cached_stream(
                 downloads().lock().unwrap().remove(&dl_url);
             }
             Err(e) => {
-                warn!("stream cache download failed for {}: {e}", dl_final.display());
+                warn!(
+                    "stream cache download failed for {}: {e}",
+                    dl_final.display()
+                );
                 mark_err(&dl_state, e.to_string());
                 downloads().lock().unwrap().remove(&dl_url);
             }
@@ -584,7 +594,7 @@ pub fn open_cached_stream(
     });
 
     let reader = GrowingFileReader::open(&part_path, state.clone())?;
-    let reopen = Box::new(CachedReopen::new(final_path, part_path, state)) as Box<dyn StreamingReopen>;
+    let reopen =
+        Box::new(CachedReopen::new(final_path, part_path, state)) as Box<dyn StreamingReopen>;
     Ok((Box::new(reader), reopen))
 }
-
