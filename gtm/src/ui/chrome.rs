@@ -3634,6 +3634,7 @@ pub fn run_tui(
         color_eyre::install()?;
 
         ensure_daemon_running(&socket_path).await?;
+        let app = App::new(&socket_path, setup_service).await?;
 
         enter_tui()?;
         let mut terminal = Terminal::new(CrosstermBackend::new(std::io::stdout()))?;
@@ -3645,11 +3646,7 @@ pub fn run_tui(
             panic_hook(panic);
         }));
 
-        let res = async {
-            let app = App::new(&socket_path, setup_service).await?;
-            app.run(&mut terminal).await
-        }
-        .await;
+        let res = app.run(&mut terminal).await;
 
         leave_tui();
 
