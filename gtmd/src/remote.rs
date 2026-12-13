@@ -4,9 +4,11 @@
 //
 // This is free software released under the GPL-3.0 license.
 
-use std::collections::VecDeque;
-use std::io::{Read, Seek, SeekFrom};
-use std::sync::{Arc, Mutex};
+use std::collections::{HashMap, VecDeque};
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 use gtm::audio::symphonia::StreamingReopen;
@@ -312,3 +314,277 @@ pub fn live_client() -> reqwest::blocking::Client {
 fn io_other(e: impl std::fmt::Display) -> std::io::Error {
     std::io::Error::other(e.to_string())
 }
+
+const STREAM_CHUNK: usize = 64 * 1024;
+
+#[derive(Default)]
+struct GrowState {
+    avail: u64,
+    done: bool,
+    err: Option<String>,
+}
+
+type Grow = Arc<(Mutex<GrowState>, Condvar)>;
+
+fn new_grow() -> Grow {
+    Arc::new((Mutex::new(GrowState::default()), Condvar::new()))
+}
+
+fn grow_path(cache_dir: &Path, url: &str) -> PathBuf {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(url.as_bytes());
+    let key = format!("{:x}", h.finalize());
+    cache_dir.join("streams").join(format!("{key}.bin"))
+}
+
+fn ensure_parent(path: &Path) -> std::io::Result<()> {
+    if let Some(p) = path.parent() {
+        fs::create_dir_all(p)?;
+    }
+    Ok(())
+}
+
+/// Blocking reader over a file that may still be downloading. Waits for more
+/// bytes when it reaches the current frontier; returns EOF only once the
+/// download has completed successfully.
+pub struct GrowingFileReader {
+    file: File,
+    pos: u64,
+    state: Grow,
+}
+
+impl GrowingFileReader {
+    fn open(path: &Path, state: Grow) -> std::io::Result<Self> {
+        Ok(Self {
+            file: File::open(path)?,
+            pos: 0,
+            state,
+        })
+    }
+}
+
+impl Read for GrowingFileReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        loop {
+            let (avail, done, err) = {
+                let (lock, cv) = &*self.state;
+                let mut st = lock.lock().unwrap();
+                while st.avail <= self.pos && !st.done && st.err.is_none() {
+                    st = cv.wait(st).unwrap();
+                }
+                (st.avail, st.done, st.err.clone())
+            };
+            if let Some(e) = err {
+                return Err(std::io::Error::other(e));
+            }
+            if self.pos >= avail {
+                if done {
+                    return Ok(0);
+                }
+                continue;
+            }
+            let want = ((avail - self.pos) as usize).min(buf.len());
+            let n = self.file.read(&mut buf[..want])?;
+            if n == 0 {
+                if done {
+                    return Ok(0);
+                }
+                // Writer flushed metadata later than state; yield briefly.
+                std::thread::sleep(Duration::from_millis(10));
+                continue;
+            }
+            self.pos += n as u64;
+            return Ok(n);
+        }
+    }
+}
+
+/// Re-opener for a cached/growing on-demand stream. Prefers the completed
+/// cache file; falls back to the in-progress partial file.
+pub struct CachedReopen {
+    final_path: PathBuf,
+    part_path: PathBuf,
+    state: Grow,
+}
+
+impl CachedReopen {
+    fn new(final_path: PathBuf, part_path: PathBuf, state: Grow) -> Self {
+        Self {
+            final_path,
+            part_path,
+            state,
+        }
+    }
+
+    fn open_any(&self) -> std::io::Result<Box<dyn Read + Send>> {
+        if self.final_path.is_file() {
+            return Ok(Box::new(File::open(&self.final_path)?));
+        }
+        Ok(Box::new(GrowingFileReader::open(&self.part_path, self.state.clone())?))
+    }
+}
+
+impl StreamingReopen for CachedReopen {
+    fn try_reopen(&self) -> Option<Box<dyn Read + Send>> {
+        self.open_any()
+            .map_err(|e| {
+                warn!("cached stream reopen failed: {e}");
+                e
+            })
+            .ok()
+    }
+}
+
+fn mark_done(state: &Grow) {
+    let (lock, cv) = &**state;
+    let mut st = lock.lock().unwrap();
+    st.done = true;
+    cv.notify_all();
+}
+
+fn mark_err(state: &Grow, msg: String) {
+    let (lock, cv) = &**state;
+    let mut st = lock.lock().unwrap();
+    st.err = Some(msg);
+    st.done = true;
+    cv.notify_all();
+}
+
+fn downloads() -> &'static Mutex<HashMap<String, Grow>> {
+    static DL: OnceLock<Mutex<HashMap<String, Grow>>> = OnceLock::new();
+    DL.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Open an on-demand remote stream with progressive disk caching. If a
+/// completed cache exists, reads from it directly. Otherwise downloads in
+/// chunks to a partial file while serving reads from the growing file.
+pub fn open_cached_stream(
+    url: &str,
+    cache_dir: &Path,
+) -> std::io::Result<(Box<dyn Read + Send>, Box<dyn StreamingReopen>)> {
+    let final_path = grow_path(cache_dir, url);
+    let part_path = final_path.with_extension("bin.part");
+    if final_path.is_file() {
+        let file = File::open(&final_path)?;
+        let reopen = Box::new(CachedReopen {
+            final_path: final_path.clone(),
+            part_path,
+            state: new_grow(),
+        }) as Box<dyn StreamingReopen>;
+        return Ok((Box::new(file), reopen));
+    }
+
+    if let Some(state) = downloads().lock().unwrap().get(url).cloned() {
+        let (done, err) = {
+            let st = state.0.lock().unwrap();
+            (st.done, st.err.clone())
+        };
+        if err.is_none() && part_path.is_file() && !done {
+            let reader = GrowingFileReader::open(&part_path, state.clone())?;
+            let reopen = Box::new(CachedReopen::new(final_path, part_path, state))
+                as Box<dyn StreamingReopen>;
+            return Ok((Box::new(reader), reopen));
+        }
+        if done && err.is_none() && final_path.is_file() {
+            let file = File::open(&final_path)?;
+            let reopen = Box::new(CachedReopen {
+                final_path: final_path.clone(),
+                part_path,
+                state: new_grow(),
+            }) as Box<dyn StreamingReopen>;
+            return Ok((Box::new(file), reopen));
+        }
+    }
+
+    ensure_parent(&final_path)?;
+    let mut out = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(&part_path)?;
+    let mut resp = live_client().get(url).send().map_err(io_other)?;
+    if !resp.status().is_success() {
+        return Err(std::io::Error::other(format!(
+            "stream request failed: HTTP {}",
+            resp.status()
+        )));
+    }
+
+    let state = new_grow();
+    downloads().lock().unwrap().insert(url.to_string(), state.clone());
+    // Seed with an initial chunk so the decoder can probe format quickly.
+    let mut buf = vec![0u8; STREAM_CHUNK];
+    let mut seeded = 0usize;
+    while seeded < STREAM_CHUNK {
+        let n = resp.read(&mut buf[seeded..]).map_err(io_other)?;
+        if n == 0 {
+            break;
+        }
+        seeded += n;
+    }
+    if seeded > 0 {
+        out.write_all(&buf[..seeded]).map_err(io_other)?;
+        out.flush().map_err(io_other)?;
+        let (lock, cv) = &*state;
+        let mut st = lock.lock().unwrap();
+        st.avail = seeded as u64;
+        cv.notify_all();
+    }
+    // If the whole response fit in the first chunk, finalize now.
+    let small_done = seeded < STREAM_CHUNK;
+    if small_done {
+        out.flush().map_err(io_other)?;
+        drop(out);
+        fs::rename(&part_path, &final_path).map_err(io_other)?;
+        mark_done(&state);
+        downloads().lock().unwrap().remove(url);
+        let reader = File::open(&final_path)?;
+        let reopen = Box::new(CachedReopen::new(final_path, part_path, state)) as Box<dyn StreamingReopen>;
+        return Ok((Box::new(reader), reopen));
+    }
+
+    let dl_state = state.clone();
+    let dl_final = final_path.clone();
+    let dl_part = part_path.clone();
+    let dl_url = url.to_string();
+    std::thread::spawn(move || {
+        let mut out = out;
+        let mut resp = resp;
+        let mut buf = vec![0u8; STREAM_CHUNK];
+        let res: std::io::Result<()> = (|| {
+            loop {
+                let n = resp.read(&mut buf).map_err(io_other)?;
+                if n == 0 {
+                    break;
+                }
+                out.write_all(&buf[..n])?;
+                out.flush()?;
+                let (lock, cv) = &*dl_state;
+                let mut st = lock.lock().unwrap();
+                st.avail += n as u64;
+                cv.notify_all();
+            }
+            out.flush()?;
+            drop(out);
+            fs::rename(&dl_part, &dl_final)?;
+            Ok(())
+        })();
+        match res {
+            Ok(()) => {
+                mark_done(&dl_state);
+                downloads().lock().unwrap().remove(&dl_url);
+            }
+            Err(e) => {
+                warn!("stream cache download failed for {}: {e}", dl_final.display());
+                mark_err(&dl_state, e.to_string());
+                downloads().lock().unwrap().remove(&dl_url);
+            }
+        }
+    });
+
+    let reader = GrowingFileReader::open(&part_path, state.clone())?;
+    let reopen = Box::new(CachedReopen::new(final_path, part_path, state)) as Box<dyn StreamingReopen>;
+    Ok((Box::new(reader), reopen))
+}
+
