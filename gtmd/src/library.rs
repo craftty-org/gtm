@@ -1196,7 +1196,10 @@ pub(crate) fn extract_metadata(
                         Some("image/png") => "png",
                         _ => "jpg",
                     };
-                    let cover_file = cache_base.join(format!("{}.{}", hash, ext));
+                    let mut ch = Sha256::new();
+                    ch.update(&visual.data);
+                    let cover_hash = hex::encode(ch.finalize());
+                    let cover_file = cache_base.join(format!("{cover_hash}.{ext}"));
                     if !cover_file.exists()
                         && let Ok(mut buf) = File::create(&cover_file)
                     {

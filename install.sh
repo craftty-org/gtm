@@ -410,9 +410,7 @@ bootstrap_install() {
       # the two it actually is: the release was read — so this platform has no
       # archive in it — or it was not, and `API_STATUS` says why.
       if [ "${RELEASE_LOADED}" = 1 ]; then
-        # `nightly_keep` in release.yml builds the two targets the maintainer
-        # runs, and nothing else.
-        die "the nightly release carries no archive for ${PLATFORM}. Nightlies are built only for Linux aarch64 (glibc) and Android aarch64. Install a stable release with: install.sh --version <ver>"
+        die "the nightly release carries no archive for ${PLATFORM}. Install a stable release with: install.sh --version <ver>, or check https://github.com/${REPO}/releases/tag/nightly for available assets."
       fi
       case "${API_STATUS}" in
         403|429)
