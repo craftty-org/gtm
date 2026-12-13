@@ -68,6 +68,7 @@ rspotify = { version = "0.16.1", default-features = false, features = ["client-r
 rusqlite = { version = "0.31", features = ["bundled"] }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+rmp-serde = "1"
 sha2 = "0.10"
 symphonia = { version = "0.6", default-features = false, features = ["all-codecs", "all-formats", "all-meta"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros", "process", "io-std", "signal"] }

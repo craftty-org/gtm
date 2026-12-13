@@ -471,7 +471,7 @@ impl App {
             state.queue = snap.queue.clone();
             state.queue_cursor = snap.cursor;
             self.queue.cache = snap.queue;
-            self.queue.cursor = snap.cursor;
+            self.queue.cursor = snap.cursor as usize;
             self.apply_refresh_done(state, None, None).await;
             got_status = true;
         }
