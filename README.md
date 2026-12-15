@@ -68,6 +68,9 @@
 
 ## Download
 
+> `gtmd` (the background daemon) now lives in its own repository:
+> https://github.com/craftty-org/gtmd. Install `gtmd` separately.
+
 ```bash
 # stable (latest)
 curl -fsSL https://gtmd.dev/install.sh | bash
@@ -128,8 +131,9 @@ sudo dnf install dnf
 ### Manpages
 
 - [gtm(1)](docs/man/gtm.1.md)
-- [gtmd(1)](docs/man/gtmd.1.md)
-- [gtmd-ipc(1)](docs/man/gtmd-ipc.1.md)
+
+The `gtmd` daemon and its IPC manpages now live in the
+[`gtmd` repository](https://github.com/craftty-org/gtmd).
 
 ### Dependencies
 
