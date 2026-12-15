@@ -14,6 +14,7 @@ if ! command -v pandoc &>/dev/null; then
   exit 1
 fi
 
+# gtm repo ships only gtm.1.md; gtmd manpages live in the gtmd repo.
 for src in "$docs_dir"/*.1.md; do
   [[ -e "$src" ]] || continue
   name="$(basename "$src" .1.md)"

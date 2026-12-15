@@ -15,24 +15,22 @@ ELVISH_COMPLETIONSDIR ?= $(datadir)/elvish/lib
 POWERSHELL_COMPLETIONSDIR ?= $(datadir)/powershell/Modules
 ANDROID_API ?= 27
 
-VERSION := $(shell cargo metadata --format-version=1 2>/dev/null | jq -r '.packages[] | select(.name=="gtmd") | .version' 2>/dev/null || echo "0.0.0")
+VERSION := $(shell cargo metadata --no-deps --format-version=1 2>/dev/null | jq -r '.packages[] | select(.name=="gtm") | .version' 2>/dev/null || echo "0.0.0")
 
 .PHONY: all release test check clean deb man completions install rpm termux termux-elf termux-clean deb-termux
 
 all:
 	cargo build -p gtm --features mpris
-	cargo build -p gtmd --features mpris,youtube
 
 release:
 	cargo build --release -p gtm --features mpris
-	cargo build --release -p gtmd --features mpris,youtube
 
 test:
-	cargo test --workspace --features gtm/mpris,gtmd/mpris,gtmd/youtube
+	cargo test -p gtm --features gtm/mpris
 
 check:
-	cargo check --workspace --features gtm/mpris,gtmd/mpris,gtmd/youtube
-	cargo clippy --workspace --features gtm/mpris,gtmd/mpris,gtmd/youtube -- -D warnings
+	cargo check -p gtm --features gtm/mpris
+	cargo clippy -p gtm --features gtm/mpris -- -D warnings
 
 clean:
 	cargo clean
@@ -47,49 +45,37 @@ completions: release
 	cp install.sh uninstall.sh artifacts/
 
 install: release man completions
-	install -Dm 0755 target/release/gtmd $(DESTDIR)$(BINDIR)/gtmd
 	install -Dm 0755 target/release/gtm  $(DESTDIR)$(BINDIR)/gtm
-	install -Dm 0644 artifacts/man/gtmd.1     $(DESTDIR)$(MANDIR)/man1/gtmd.1
-	install -Dm 0644 artifacts/man/gtmd-ipc.1 $(DESTDIR)$(MANDIR)/man1/gtmd-ipc.1
 	install -Dm 0644 artifacts/man/gtm.1      $(DESTDIR)$(MANDIR)/man1/gtm.1
 	install -Dm 0644 artifacts/completions/gtm.bash   $(DESTDIR)$(COMPLETIONSDIR)/gtm
-	install -Dm 0644 artifacts/completions/gtmd.bash  $(DESTDIR)$(COMPLETIONSDIR)/gtmd
 	install -Dm 0644 artifacts/completions/_gtm        $(DESTDIR)$(ZSH_COMPLETIONSDIR)/_gtm
-	install -Dm 0644 artifacts/completions/_gtmd       $(DESTDIR)$(ZSH_COMPLETIONSDIR)/_gtmd
 	install -Dm 0644 artifacts/completions/gtm.fish    $(DESTDIR)$(FISH_COMPLETIONSDIR)/gtm.fish
-	install -Dm 0644 artifacts/completions/gtmd.fish   $(DESTDIR)$(FISH_COMPLETIONSDIR)/gtmd.fish
 	install -Dm 0644 artifacts/completions/gtm.elv     $(DESTDIR)$(ELVISH_COMPLETIONSDIR)/gtm.elv
-	install -Dm 0644 artifacts/completions/gtmd.elv    $(DESTDIR)$(ELVISH_COMPLETIONSDIR)/gtmd.elv
 	install -Dm 0644 artifacts/completions/gtm.ps1     $(DESTDIR)$(POWERSHELL_COMPLETIONSDIR)/gtm.ps1
-	install -Dm 0644 artifacts/completions/gtmd.ps1    $(DESTDIR)$(POWERSHELL_COMPLETIONSDIR)/gtmd.ps1
-	install -Dm 0644 dist/gtmd.service $(DESTDIR)$(SYSTEMD_DIR)/gtmd.service
 
 deb: release man completions
 	@command -v cargo-deb >/dev/null 2>&1 || { echo "cargo-deb not found. Install with: cargo install cargo-deb"; exit 1; }
 	mkdir -p "gtm/deb-assets/man" "gtm/deb-assets/completions"
-	cp artifacts/man/* "gtm/deb-assets/man/"
-	cp artifacts/completions/* "gtm/deb-assets/completions/"
-	cp target/release/gtmd gtm/deb-assets/gtmd
-	cp dist/gtmd.service gtm/deb-assets/
+	cp artifacts/man/gtm.1 "gtm/deb-assets/man/"
+	cp artifacts/completions/gtm.* artifacts/completions/_gtm "gtm/deb-assets/completions/"
 	cargo deb --package gtm
 	rm -rf gtm/deb-assets
 
 rpm: release
 	@command -v rpmbuild >/dev/null 2>&1 || { echo "rpmbuild not found."; exit 1; }
-	tar czf /tmp/gtmd-$(VERSION).tar.gz --transform 's|^|gtmd-$(VERSION)/|' \
+	tar czf /tmp/gtm-$(VERSION).tar.gz --transform 's|^|gtm-$(VERSION)/|' \
 		--exclude=target --exclude=.git \
 		.
-	rpmbuild -tb /tmp/gtmd-$(VERSION).tar.gz
+	rpmbuild -tb /tmp/gtm-$(VERSION).tar.gz
 
 termux:
 	@command -v cargo-ndk >/dev/null 2>&1 || { echo "cargo-ndk not found. Install with: cargo install cargo-ndk"; exit 1; }
 	CARGO_INCREMENTAL=0 cargo ndk -t arm64-v8a -p $(ANDROID_API) \
-		build --release --no-default-features --features pulseaudio
+		build --release -p gtm --no-default-features --features pulseaudio
 
 termux-elf:
 	@command -v termux-elf-cleaner >/dev/null 2>&1 || \
 		{ echo "Install termux-elf-cleaner: pip install termux-elf-cleaner"; exit 1; }
-	termux-elf-cleaner target/aarch64-linux-android/release/gtmd
 	termux-elf-cleaner target/aarch64-linux-android/release/gtm
 
 termux-release: termux termux-elf

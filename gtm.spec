@@ -1,12 +1,11 @@
-# Rust workspace (gtm + gtmd). COPR builds run offline, so crates are vendored
+# gtm COPR spec. COPR builds run offline, so crates are vendored
 # into Source1 by .copr/Makefile at SRPM creation time.
 
 # Release profile has strip = "symbols"; nothing for debuginfo to extract.
 %global debug_package %{nil}
 
-# Features are enabled through the gtmd crate (it forwards mpris/pulseaudio to gtm).
-# Remove entries here if one of them fails to build.
-%global cargo_features gtmd/mpris,gtmd/pulseaudio,gtmd/youtube
+# gtm client features.
+%global cargo_features gtm/mpris,gtm/pulseaudio
 
 Name:           gtm
 Version:        0.2.99
@@ -33,10 +32,10 @@ BuildRequires:  pkgconfig(alsa)
 BuildRequires:  pkgconfig(opus)
 
 %description
-gtm is a feature rich terminal audio player with background playback through
-the gtmd daemon, MPRIS integration, and YouTube and Spotify support.
+gtm is a feature rich terminal audio player (TUI/CLI client) with MPRIS
+integration and YouTube and Spotify support.
 
-This package provides the gtm TUI/CLI and the gtmd background daemon.
+This package provides the gtm TUI/CLI. The gtmd daemon is packaged separately.
 
 %prep
 %autosetup -n %{name}-%{version} -a1
@@ -49,14 +48,13 @@ export RUSTFLAGS="%{build_rustflags}"
 export CARGO_PROFILE_RELEASE_LTO=thin
 export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 %{__cargo} build %{__cargo_common_opts} --offline --release \
-    -p gtm -p gtmd --features %{cargo_features}
+    -p gtm --features %{cargo_features}
 %{cargo_license_summary}
 %{cargo_license} > LICENSE.dependencies
 %{cargo_vendor_manifest}
 
 %install
 install -Dpm 0755 target/release/gtm  %{buildroot}%{_bindir}/gtm
-install -Dpm 0755 target/release/gtmd %{buildroot}%{_bindir}/gtmd
 
 %files
 %license LICENSE
@@ -64,7 +62,6 @@ install -Dpm 0755 target/release/gtmd %{buildroot}%{_bindir}/gtmd
 %license cargo-vendor.txt
 %doc README.md
 %{_bindir}/gtm
-%{_bindir}/gtmd
 
 %changelog
 * Sun Dec 13 2026 Your Name <you@example.com> - 0.3.0-1

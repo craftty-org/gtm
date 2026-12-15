@@ -1,21 +1,14 @@
 #!/usr/bin/env bash
-# Publish the workspace to crates.io, in dependency order.
+# Publish gtm to crates.io.
 #
-# Both crates ship: `gtm` (the library, TUI and CLI) and `gtmd` (the daemon).
-# Publishing only `gtm` is what left crates.io serving a `gtmd 0.2.83` next to
-# a `gtm 0.2.84` — a daemon a user resolved by version constraint could never
-# build against the library that was actually out.
-#
-# Order matters: `gtmd` depends on `gtm`, so `gtm` goes first and the registry
-# index has to catch up before `gtmd` is uploaded, which is what the
-# "failed to select a version" retry below is for.
+# gtmd has been moved to its own repository and is published from there.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 
 VERSION="$(grep -m1 '^version = ' Cargo.toml | sed 's/^version = "\(.*\)"/\1/')"
-CRATES=(gtm gtmd)
+CRATES=(gtm)
 
 DRY_RUN=""
 for arg in "$@"; do
@@ -28,11 +21,7 @@ for arg in "$@"; do
   esac
 done
 
-# `gtmd`'s dependency on `gtm` names a version of its own, because cargo
-# refuses to publish a path-only dependency. Nothing keeps the two in step, so
-# this is where it is checked: a mismatch publishes a `gtmd` that cannot
-# resolve, and the failure only surfaces for whoever tries to depend on it.
-bash "${ROOT}/scripts/build/check-versions.sh"
+# (gtmd moved to its own repository)
 
 echo "Publishing ${CRATES[*]} v${VERSION}..."
 
