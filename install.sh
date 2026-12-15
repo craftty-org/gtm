@@ -8,7 +8,7 @@
 #   install.sh --nightly              # install the latest nightly prerelease
 #   install.sh --prefix ~/.local      # install under a custom prefix
 #
-# When run from inside a gtm release archive (bin/gtm + bin/gtmd sit next to
+# When run from inside a gtm release archive (bin/gtm sits next to
 # this script) the same file installs the bundled assets directly. The
 # standalone form is a thin bootstrap: it downloads the per-platform archive,
 # extracts it, and installs from it — using itself, not the copy inside the
@@ -43,10 +43,9 @@ Options:
   -v, --version <ver>   Install a specific version (e.g. 0.2.83)
       --nightly         Install the latest nightly prerelease
   -p, --prefix <dir>    Install prefix for the tarball (default: \$HOME/.local)
-  -y, --yes             Non-interactive: never prompt (e.g. to enable gtmd)
 
 When run from inside a release archive this file installs the bundled
-binaries, man pages, completions, systemd unit, desktop entry and icon.
+binary, man pages, completions, desktop entry and icon.
 
 Examples:
   curl -fsSL https://gtmd.dev/install.sh | bash
@@ -259,12 +258,12 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Detect whether this copy lives inside a release archive (bin/gtm + bin/gtmd
-# sit next to it). When piped through `curl | bash` the script path cannot be
-# resolved and we always take the bootstrap path.
+# Detect whether this copy lives inside a release archive (bin/gtm sits next
+# to it). When piped through `curl | bash` the script path cannot be resolved
+# and we always take the bootstrap path.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd 2>/dev/null || true)"
 IN_ARCHIVE=0
-if [ -n "${SCRIPT_DIR}" ] && [ -f "${SCRIPT_DIR}/bin/gtm" ] && [ -f "${SCRIPT_DIR}/bin/gtmd" ]; then
+if [ -n "${SCRIPT_DIR}" ] && [ -f "${SCRIPT_DIR}/bin/gtm" ]; then
   IN_ARCHIVE=1
 fi
 
@@ -537,18 +536,17 @@ install_from_archive() {
     powershell_comp_dir="${POWERSHELL_COMPLETION_DIR:-${datadir}/powershell/Modules}"
   fi
 
-  # ── Binaries ────────────────────────────────────────────────────────────────
-  if [ ! -d "bin" ] || [ ! -f "bin/gtm" ] || [ ! -f "bin/gtmd" ]; then
+  # ── Binary ──────────────────────────────────────────────────────────────────
+  if [ ! -d "bin" ] || [ ! -f "bin/gtm" ]; then
     die "archive is missing its bin/ assets"
   fi
-  stage "📦 binaries"
+  stage "📦 binary"
   if mkdir -p "${bindir}" \
-    && install -m 0755 "bin/gtm" "${bindir}/gtm" \
-    && install -m 0755 "bin/gtmd" "${bindir}/gtmd"; then
+    && install -m 0755 "bin/gtm" "${bindir}/gtm"; then
     stage_ok
   else
     stage_fail
-    die "could not install binaries"
+    die "could not install binary"
   fi
 
   # ── Man pages ───────────────────────────────────────────────────────────────
@@ -573,19 +571,6 @@ install_from_archive() {
     fi
   fi
 
-  # ── systemd user unit ───────────────────────────────────────────────────────
-  local systemd_unit=""
-  if [ "${OS}" = "linux" ] && [ -f "systemd/gtmd.service" ]; then
-    stage "⚙️  systemd user unit"
-    mkdir -p "${systemd_dir}"
-    if install -m 0644 "systemd/gtmd.service" "${systemd_dir}/gtmd.service"; then
-      systemd_unit="${systemd_dir}/gtmd.service"
-      stage_ok
-    else
-      stage_fail
-      die "could not install the systemd unit"
-    fi
-  fi
 
   # ── Desktop entry + icon ────────────────────────────────────────────────────
   if [ -f "desktop/gtm.desktop" ]; then
@@ -610,40 +595,6 @@ install_from_archive() {
   fi
 
   ok "installation complete"
-
-  # Everything is in place: offer to enable and start the daemon. Interactive
-  # terminals only; `-y` / non-interactive runs skip this without enabling.
-  if [ -n "${systemd_unit}" ] && [ "${ASSUME_YES}" != 1 ] && [ -t 0 ] \
-    && command -v systemctl >/dev/null 2>&1; then
-    local reply=""
-    printf "${BOLD}Enable and start the gtm daemon now? [y/N] ${NC}" >&2
-    read -r reply || reply=""
-    case "${reply}" in
-      [yY] | [yY][eE][sS])
-        systemctl --user daemon-reload 2>/dev/null || true
-        # `enable --now` blocks until the unit has started or given up, and the
-        # give-up is 90 seconds of systemd's own default — spent with stderr
-        # discarded and nothing else in flight, so on a slow session bus the
-        # installer looked hung after everything was already installed. Bounded
-        # here and announced, so the worst case is a clear message rather than
-        # a silence. `timeout` is used only when present; the systemd block is
-        # Linux-only but the tool is not always installed.
-        stage "⚙️  enabling and starting gtmd (up to 30s)"
-        local systemctl_enable=(systemctl --user enable --now gtmd)
-        if command -v timeout >/dev/null 2>&1; then
-          systemctl_enable=(timeout --kill-after=5 30 systemctl --user enable --now gtmd)
-        fi
-        if "${systemctl_enable[@]}" 2>/dev/null; then
-          stage_ok
-          ok "gtmd enabled and started"
-        else
-          stage_fail
-          fail "could not enable gtmd — start it yourself with: systemctl --user enable --now gtmd"
-        fi
-        ;;
-      *) ;;
-    esac
-  fi
 
   if ! echo ":${PATH}:" | grep -q ":${bindir}:"; then
     info "${bindir} is not in your \$PATH — adding it to your shell profiles..."

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Generate shell completions for `gtm` and `gtmd` into <outdir>/completions.
+# Generate shell completions for `gtm` into <outdir>/completions.
 #
 # Each binary emits its own script from its own clap parser, so the scripts
 # cannot drift from the flags the binaries accept. This used to be a
@@ -17,7 +17,7 @@ cd "$repo"
 dest="$outdir/completions"
 mkdir -p "$dest"
 
-for bin in gtm gtmd; do
+for bin in gtm; do
   path="target/release/$bin"
   if [[ "${OS:-}" == "Windows_NT" || "$(uname -s 2>/dev/null)" == MINGW* || "$(uname -s 2>/dev/null)" == MSYS* ]]; then
     path="target/release/$bin.exe"
