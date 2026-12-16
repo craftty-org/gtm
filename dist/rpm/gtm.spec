@@ -20,6 +20,7 @@ Summary: gtm - feature rich and cross platform terminal audio player
 License: GPL-3.0-only
 URL: https://gtmd.dev
 Requires: alsa-lib
+Requires: gtmd
 
 %description
 gtm is a feature rich and cross platform terminal audio player with

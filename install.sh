@@ -9,7 +9,8 @@
 #   install.sh --prefix ~/.local      # install under a custom prefix
 #
 # When run from inside a gtm release archive (bin/gtm sits next to
-# this script) the same file installs the bundled assets directly. The
+# this script) the same file installs the bundled assets directly. It also
+# installs the matching gtmd daemon from the gtmd release. The
 # standalone form is a thin bootstrap: it downloads the per-platform archive,
 # extracts it, and installs from it — using itself, not the copy inside the
 # archive, so that installer changes do not wait for a release. The installer
@@ -45,7 +46,8 @@ Options:
   -p, --prefix <dir>    Install prefix for the tarball (default: \$HOME/.local)
 
 When run from inside a release archive this file installs the bundled
-binary, man pages, completions, desktop entry and icon.
+binary, man pages, completions, desktop entry and icon. The gtmd daemon
+is also installed from the gtmd release.
 
 Examples:
   curl -fsSL https://gtmd.dev/install.sh | bash
@@ -495,6 +497,77 @@ bootstrap_install() {
   )
 }
 
+
+# Best-effort: install gtmd (daemon) alongside gtm. gtmd is released from a
+# separate repository now, so the gtm archive no longer bundles it.
+install_gtmd_companion() {
+  local bindir="$1" mandir="$2" systemd_dir="$3"
+  local bash_comp_dir="$4" zsh_comp_dir="$5" fish_comp_dir="$6" elvish_comp_dir="$7" powershell_comp_dir="$8"
+  local gtmd_repo="craftty-org/gtmd"
+  local tag="${GTMD_VERSION:-}"
+  stage "🔎 resolving gtmd release"
+  if [ -z "$tag" ]; then
+    local latest
+    latest="$(curl "${CURL_WAIT[@]}" -fsSL "https://api.github.com/repos/${gtmd_repo}/releases/latest" 2>/dev/null \
+      | awk -F'"' '/"tag_name"[[:space:]]*:/ { print $4; exit }' || true)"
+    if [ -z "$latest" ]; then
+      stage_fail
+      info "could not resolve gtmd release; install gtmd manually from https://github.com/${gtmd_repo}/releases"
+      return 0
+    fi
+    tag="$latest"
+  fi
+  stage_ok
+
+  local archive_name="gtmd-${PLATFORM}.tar.gz"
+  local url="https://github.com/${gtmd_repo}/releases/download/${tag}/${archive_name}"
+  local tmpdir
+  tmpdir="$(mktemp -d)" || { info "mktemp failed for gtmd install"; return 0; }
+  log "⬇️  gtmd (${tag#v})"
+  if ! download_simple "$url" "$tmpdir/$archive_name"; then
+    rm -rf "$tmpdir"
+    info "gtmd download failed ($url); install gtmd manually from https://github.com/${gtmd_repo}/releases"
+    return 0
+  fi
+  ok "downloaded gtmd"
+  stage "📂 extracting gtmd"
+  if ! tar -xzf "$tmpdir/$archive_name" -C "$tmpdir"; then
+    stage_fail; rm -rf "$tmpdir"; info "could not extract gtmd archive"; return 0
+  fi
+  stage_ok
+  local extracted_dir="$tmpdir/${archive_name%.tar.gz}"
+  [ -d "$extracted_dir" ] || extracted_dir="$tmpdir"
+  stage "📦 gtmd binary"
+  if [ -f "$extracted_dir/bin/gtmd" ]; then
+    install -m 0755 "$extracted_dir/bin/gtmd" "${bindir}/gtmd" && stage_ok || { stage_fail; rm -rf "$tmpdir"; return 0; }
+  else
+    stage_fail; info "gtmd binary not found in archive"; rm -rf "$tmpdir"; return 0
+  fi
+  # man/completions/service (best effort)
+  if [ -d "$extracted_dir/man/man1" ]; then
+    mkdir -p "${mandir}"
+    for f in "$extracted_dir"/man/man1/gtmd*.1; do [ -f "$f" ] && install -m 0644 "$f" "${mandir}/$(basename "$f")"; done
+  fi
+  if [ -d "$extracted_dir/completions" ]; then
+    for f in "$extracted_dir"/completions/*gtmd*; do
+      [ -f "$f" ] || continue
+      base="$(basename "$f")"
+      case "$base" in
+        gtmd.bash) mkdir -p "$bash_comp_dir" && install -m 0644 "$f" "$bash_comp_dir/gtmd" ;;
+        _gtmd) mkdir -p "$zsh_comp_dir" && install -m 0644 "$f" "$zsh_comp_dir/_gtmd" ;;
+        gtmd.fish) mkdir -p "$fish_comp_dir" && install -m 0644 "$f" "$fish_comp_dir/gtmd.fish" ;;
+        gtmd.elv) mkdir -p "$elvish_comp_dir" && install -m 0644 "$f" "$elvish_comp_dir/gtmd.elv" ;;
+        gtmd.ps1) mkdir -p "$powershell_comp_dir" && install -m 0644 "$f" "$powershell_comp_dir/gtmd.ps1" ;;
+      esac
+    done
+  fi
+  if [ -f "$extracted_dir/systemd/gtmd.service" ] && [ -n "$systemd_dir" ]; then
+    mkdir -p "$systemd_dir"
+    install -m 0644 "$extracted_dir/systemd/gtmd.service" "$systemd_dir/gtmd.service" || true
+  fi
+  rm -rf "$tmpdir"
+  ok "gtmd installed"
+}
 # ── Archive mode: install the assets bundled next to this script ──────────────
 
 install_from_archive() {
@@ -594,6 +667,7 @@ install_from_archive() {
     fi
   fi
 
+  install_gtmd_companion "${bindir}" "${mandir}" "${systemd_dir:-}" "${bash_comp_dir}" "${zsh_comp_dir}" "${fish_comp_dir}" "${elvish_comp_dir}" "${powershell_comp_dir}" || true
   ok "installation complete"
 
   if ! echo ":${PATH}:" | grep -q ":${bindir}:"; then
