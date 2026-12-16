@@ -30,12 +30,13 @@ BuildRequires:  pkgconfig
 BuildRequires:  pkgconfig(alsa)
 # symphonia-adapter-libopus
 BuildRequires:  pkgconfig(opus)
+Requires:       gtmd
 
 %description
 gtm is a feature rich terminal audio player (TUI/CLI client) with MPRIS
 integration and YouTube and Spotify support.
 
-This package provides the gtm TUI/CLI. The gtmd daemon is packaged separately.
+This package provides the gtm TUI/CLI and pulls in the gtmd daemon.
 
 %prep
 %autosetup -n %{name}-%{version} -a1
