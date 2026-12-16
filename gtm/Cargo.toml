@@ -16,17 +16,18 @@ readme = "README.md"
 # (e.g. `pulseaudio`, `mpris`) as needed.
 default = []
 # MPRIS D-Bus integration (consumed by the gtmd daemon via gtmd/mpris).
-mpris = ["dep:zbus", "dep:zvariant"]
+mpris = ["gtm-core/mpris", "dep:zbus", "dep:zvariant"]
 # PulseAudio output backend (consumed by the gtmd daemon via
 # gtmd/pulseaudio).
-pulseaudio = ["dep:pulseaudio"]
+pulseaudio = ["gtm-core/pulseaudio", "dep:pulseaudio"]
 # Test/debug helper that forces IPC failures (tripwire).
-debug-fail = ["dep:rustc-hash"]
+debug-fail = ["gtm-core/debug-fail", "dep:rustc-hash"]
 # Exposes deterministic simulation test helpers to dependent crates' tests.
 # Not enabled by default; never included in release binaries.
-test-support = []
+test-support = ["gtm-core/test-support"]
 
 [dependencies]
+gtm-core = "0.3.0"
 # `unstable-rendered-line-info` gates `Paragraph::line_count`, which the lyrics
 # pane needs: row offsets for the scroll and the highlight have to agree with
 # what ratatui's wrapper actually renders, and only ratatui knows that.
@@ -85,7 +86,7 @@ license-file = ["../LICENSE"]
 extended-description = "Feature rich and cross platform terminal audio player (TUI/CLI client). Pairs with the gtmd daemon."
 section = "sound"
 priority = "optional"
-depends = "$auto"
+depends = "$auto, gtmd"
 assets = [
     "$auto",
     { source = "deb-assets/gtm.desktop", dest = "/usr/share/applications/gtm.desktop" },
