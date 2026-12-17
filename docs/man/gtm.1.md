@@ -277,7 +277,7 @@ prjctimg <prjctimg@outlook.com>
 
 # BUGS
 
-Report bugs to <https://github.com/craftty-org/gtm/issues> or by email to
+Report bugs to <https://github.com/craftty-org/gtmd/issues> or by email to
 <prjctimg@outlook.com>.
 
 # COPYRIGHT
