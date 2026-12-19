@@ -1,5 +1,22 @@
 use crate::app::*;
-use crate::providers::radio::empty_station;
+
+fn empty_station() -> RadioStation {
+    RadioStation {
+        id: String::new(),
+        name: String::new(),
+        homepage: String::new(),
+        url: String::new(),
+        url_resolved: String::new(),
+        country: String::new(),
+        language: String::new(),
+        tags: String::new(),
+        codec: String::new(),
+        bitrate_kbps: None,
+        votes: 0,
+        favicon: String::new(),
+        description: String::new(),
+    }
+}
 
 impl App {
     pub fn search_radio(&mut self, query: String) {
