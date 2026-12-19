@@ -4,7 +4,9 @@
 //
 // This is free software released under the GPL-3.0 license.
 
-pub use gtm_core::{audio, mpris, shared};
+pub use gtm_core::{audio, shared};
+#[cfg(feature = "mpris")]
+pub use gtm_core::mpris;
 #[cfg(any(test, feature = "test-support"))]
 pub use gtm_core::dst;
 
