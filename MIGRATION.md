@@ -83,8 +83,7 @@ Current workflows only dispatch to `craftty-org/automata`:
 
 - `.github/workflows/dispatch-ci.yml`      -> sends `gtm-ci`
 - `.github/workflows/dispatch-release.yml` -> sends `gtm-release`
-- `.github/workflows/dispatch-clippy-fix.yml`, `dispatch-contributors.yml`,
-  `dispatch-what-changed.yml` -> review/keep as-is.
+- `.github/workflows/dispatch-clippy-fix.yml`, `dispatch-contributors.yml` -> review/keep as-is.
 
 For gtmd repo, add equivalent dispatch workflows with distinct event types, e.g.:
 
