@@ -1,8 +1,8 @@
 # Dependencies
 
 gtm is built on the Rust open-source ecosystem. This page lists the direct
-runtime and development dependencies declared in `gtm/Cargo.toml` and
-`gtmd/Cargo.toml`, grouped by what they do. Versions are pinned in those
+runtime and development dependencies declared in `gtm/Cargo.toml` (and shared
+deps from `gtm-core`), grouped by what they do. Versions are pinned in those
 manifests; transitive dependencies are resolved by Cargo and can be inspected
 with `cargo tree`.
 

@@ -2427,6 +2427,7 @@ impl App {
                 && playing
                 && !self.zen
                 && !self.pickers.is_open()
+                && !self.changelog_open
                 && self.extensions.is_enabled(ExtensionId::Visualizer);
 
             // A resize forces a frame even when nothing else is dirty: the

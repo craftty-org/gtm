@@ -179,6 +179,10 @@ pub struct Prefs {
     /// Show a notification when a newer GitHub release is available.
     #[serde(default = "default_true")]
     pub(crate) notify_new_release: bool,
+    /// Latest release whose changelog modal was dismissed. `None`
+    /// (a config written before the modal) reads as not seen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) changelog_seen: Option<String>,
 }
 
 pub(crate) fn default_true() -> bool {
@@ -323,6 +327,7 @@ impl Default for Prefs {
             preview_delay_secs: default_preview_delay_secs(),
             show_welcome: true,
             notify_new_release: true,
+            changelog_seen: None,
             resume_on_start: false,
         }
     }

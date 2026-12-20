@@ -80,6 +80,7 @@ impl App {
             preview_delay_secs: self.preview_delay_secs,
             show_welcome: self.show_welcome,
             notify_new_release: self.notify_new_release,
+            changelog_seen: self.changelog_seen.clone(),
             resume_on_start: self.resume_on_start,
         }
     }

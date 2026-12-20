@@ -149,8 +149,8 @@ impl Pickers {
                 // the footer and the track card already use.
                 (60, 28)
             }
-            // Tall enough for the oversized mark, the lines under it and changelog.
-            PickerId::About => (72, 32),
+            // Tall enough for the oversized mark and the lines under it.
+            PickerId::About => (72, 26),
             _ => (56, 22),
         }
     }

@@ -3710,6 +3710,10 @@ pub fn render(f: &mut ratatui::Frame, app: &mut App) {
     if zen {
         Render::zen(f, body, app);
         Render::brand_badge(f, top_band, app);
+        if app.changelog_open {
+            let theme = app.theme;
+            app.changelog.draw(f, area, &theme);
+        }
         app.track_anim_trigger = false;
         return;
     }
@@ -3729,6 +3733,11 @@ pub fn render(f: &mut ratatui::Frame, app: &mut App) {
     if app.pickers.is_open() {
         dim_background(f, area);
         Pickers::render_picker(f, area, app);
+    }
+
+    if app.changelog_open {
+        let theme = app.theme;
+        app.changelog.draw(f, area, &theme);
     }
 
     Render::notification_overlay(f, area, app);

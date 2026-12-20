@@ -70,9 +70,6 @@ impl Pickers {
             Line::from(Span::styled("License GPL-3.0", dim)),
         ];
         f.render_widget(Paragraph::new(lines).alignment(Alignment::Center), rows[2]);
-        if rows[3].height > 2 && !app.welcome_changelog.is_empty() {
-            crate::ui::bigtext::render_changelog(f, rows[3], app, app.about_scroll, "Changelog");
-        }
     }
 
     pub(crate) fn render_notifications(f: &mut ratatui::Frame, area: Rect, app: &mut App) {

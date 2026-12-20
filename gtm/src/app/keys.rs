@@ -91,6 +91,47 @@ pub(crate) fn build_keybindings(
 impl App {
     pub(crate) async fn handle_key(&mut self, key: event::KeyEvent) -> bool {
         let tx = self.cmd_tx();
+        // The changelog modal owns the keyboard while it is up: Esc
+        // dismisses it, Enter/Space acknowledge it, and the scroll
+        // keys (which the wheel arrives as) move its window. Every
+        // other key is swallowed rather than reaching the view
+        // underneath. Wheel events reach here as Up/Down, so they
+        // scroll the modal with no mouse arm of their own.
+        if self.changelog_open {
+            let page = (self.changelog.viewport_height.max(1) as i32).max(1);
+            match key.code {
+                KeyCode::Esc | KeyCode::Enter | KeyCode::Char(' ') => {
+                    self.close_changelog();
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    self.changelog.scroll_by(1);
+                    self.mark_all_dirty();
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    self.changelog.scroll_by(-1);
+                    self.mark_all_dirty();
+                }
+                KeyCode::PageDown => {
+                    self.changelog.scroll_by(page);
+                    self.mark_all_dirty();
+                }
+                KeyCode::PageUp => {
+                    self.changelog.scroll_by(-page);
+                    self.mark_all_dirty();
+                }
+                KeyCode::Home | KeyCode::Char('g') => {
+                    self.changelog.reset();
+                    self.mark_all_dirty();
+                }
+                KeyCode::End | KeyCode::Char('G') => {
+                    let max = self.changelog.max_scroll();
+                    self.changelog.scroll_offset = max;
+                    self.mark_all_dirty();
+                }
+                _ => {}
+            }
+            return true;
+        }
         // The onboarding view is a splash, not a mode: the first keypress ends
         // it and falls through, so the key that dismissed it also does what the
         // user meant.
@@ -122,34 +163,6 @@ impl App {
                 self.mark_all_dirty();
                 return true;
             }
-            let max_scroll = self.welcome_changelog.len().saturating_sub(1);
-            match key.code {
-                KeyCode::Down | KeyCode::Char('j') => {
-                    self.welcome_scroll = (self.welcome_scroll + 1).min(max_scroll);
-                    return true;
-                }
-                KeyCode::Up | KeyCode::Char('k') => {
-                    self.welcome_scroll = self.welcome_scroll.saturating_sub(1);
-                    return true;
-                }
-                KeyCode::PageDown => {
-                    self.welcome_scroll = (self.welcome_scroll + 10).min(max_scroll);
-                    return true;
-                }
-                KeyCode::PageUp => {
-                    self.welcome_scroll = self.welcome_scroll.saturating_sub(10);
-                    return true;
-                }
-                KeyCode::Home | KeyCode::Char('g') => {
-                    self.welcome_scroll = 0;
-                    return true;
-                }
-                KeyCode::End | KeyCode::Char('G') => {
-                    self.welcome_scroll = max_scroll;
-                    return true;
-                }
-                _ => {}
-            }
             self.onboard = false;
             self.mark_all_dirty();
         }
@@ -165,36 +178,6 @@ impl App {
         }
         // If an picker is open, Esc closes it; keys pass through to picker
         if self.pickers.is_open() {
-            if self.pickers.top().is_some_and(|o| o.id == PickerId::About) {
-                let max = self.welcome_changelog.len().saturating_sub(1);
-                match key.code {
-                    KeyCode::Down | KeyCode::Char('j') => {
-                        self.about_scroll = (self.about_scroll + 1).min(max);
-                        return true;
-                    }
-                    KeyCode::Up | KeyCode::Char('k') => {
-                        self.about_scroll = self.about_scroll.saturating_sub(1);
-                        return true;
-                    }
-                    KeyCode::PageDown => {
-                        self.about_scroll = (self.about_scroll + 10).min(max);
-                        return true;
-                    }
-                    KeyCode::PageUp => {
-                        self.about_scroll = self.about_scroll.saturating_sub(10);
-                        return true;
-                    }
-                    KeyCode::Home | KeyCode::Char('g') => {
-                        self.about_scroll = 0;
-                        return true;
-                    }
-                    KeyCode::End | KeyCode::Char('G') => {
-                        self.about_scroll = max;
-                        return true;
-                    }
-                    _ => {}
-                }
-            }
             return match key.code {
                 KeyCode::Esc => {
                     if self
@@ -3871,6 +3854,9 @@ impl App {
                                         PickerId::ThemePicker,
                                         self.theme_index,
                                     );
+                                } else if action == "whats new" {
+                                    self.pickers.close_top();
+                                    self.open_changelog();
                                 } else if action == "about" {
                                     self.pickers.open(PickerId::About);
                                 } else if action == "notifications" {
@@ -4645,20 +4631,6 @@ impl App {
                         // command that happened to open a tab.
                         PickerId::About if c == 's' => {
                             open_url(crate::ui::bigtext::REPO, &self.ipc_tx);
-                        }
-                        PickerId::About if c == 'j' => {
-                            let max = self.welcome_changelog.len().saturating_sub(1);
-                            self.about_scroll = (self.about_scroll + 1).min(max);
-                        }
-                        PickerId::About if c == 'k' => {
-                            self.about_scroll = self.about_scroll.saturating_sub(1);
-                        }
-                        PickerId::About if c == 'g' => {
-                            self.about_scroll = 0;
-                        }
-                        PickerId::About if c == 'G' => {
-                            let max = self.welcome_changelog.len().saturating_sub(1);
-                            self.about_scroll = max;
                         }
                         _ => {}
                     }

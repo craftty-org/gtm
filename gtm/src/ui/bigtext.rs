@@ -448,36 +448,6 @@ pub(crate) fn md_line(line: &str, theme: &crate::theme::AppTheme) -> Line<'stati
     Line::from(md_inline(t, Style::default().fg(theme.fg_dim), theme))
 }
 
-pub(crate) fn render_changelog(
-    f: &mut ratatui::Frame,
-    area: Rect,
-    app: &crate::app::App,
-    scroll: usize,
-    title: &str,
-) {
-    let block = Block::default()
-        .borders(Borders::TOP)
-        .title(Line::from(Span::styled(
-            format!(" {title} (j/k to scroll) "),
-            Style::default()
-                .fg(app.theme.accent)
-                .add_modifier(Modifier::BOLD),
-        )))
-        .border_style(Style::default().fg(app.theme.fg_dim));
-    let inner = block.inner(area);
-    f.render_widget(block, area);
-    let max = app.welcome_changelog.len().saturating_sub(1);
-    let scroll = scroll.min(max);
-    let lines: Vec<Line> = app
-        .welcome_changelog
-        .iter()
-        .skip(scroll)
-        .take(inner.height as usize)
-        .map(|l| md_line(l, &app.theme))
-        .collect();
-    f.render_widget(Paragraph::new(lines), inner);
-}
-
 /// The first-run onboarding view: a floating pane over the library, drawn with
 /// the same chrome as every picker.
 ///
@@ -509,11 +479,9 @@ pub(crate) fn onboard(f: &mut ratatui::Frame, area: Rect, app: &App) {
     // The tallest the name may be on a pane with room for the text under it.
     let size = fit(inner_w, area.height.saturating_sub(12));
     let (_, mark_h) = glyph_box(size);
-    let has_changelog = !app.welcome_changelog.is_empty();
-    let extra = if has_changelog { 10 } else { 0 };
     let h = mark_h
         .saturating_add(GUTTER * 2)
-        .saturating_add(4 + 4 + extra)
+        .saturating_add(4 + 4)
         .min(area.height.saturating_sub(2));
     let pane = Rect {
         x: area.x + area.width.saturating_sub(w) / 2,
@@ -584,17 +552,7 @@ pub(crate) fn onboard(f: &mut ratatui::Frame, area: Rect, app: &App) {
             Style::default().fg(app.theme.fg_dim),
         ),
     ]);
-    if has_changelog && rows[5].height > 2 {
-        let split = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([Constraint::Length(1), Constraint::Min(1)])
-            .split(rows[5]);
-        f.render_widget(
-            Paragraph::new(hint_line).alignment(Alignment::Center),
-            split[0],
-        );
-        render_changelog(f, split[1], app, app.welcome_scroll, "Changelog");
-    } else if rows[5].height > 0 {
+    if rows[5].height > 0 {
         f.render_widget(
             Paragraph::new(hint_line).alignment(Alignment::Center),
             rows[5],

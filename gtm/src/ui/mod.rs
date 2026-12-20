@@ -59,6 +59,7 @@ pub(crate) use ratatui_image::{Resize, StatefulImage};
 pub struct Render;
 
 pub(crate) struct Pickers;
+pub mod changelog;
 pub mod chrome;
 pub mod command;
 pub mod icons;
@@ -72,6 +73,7 @@ pub mod bigtext;
 
 // One glob per helper module: every leaf then needs a single
 // `use crate::ui::*;` instead of importing each shared item itself.
+pub(crate) use changelog::{ChangelogModal, changelog_rect};
 pub(crate) use chrome::*;
 pub(crate) use icons::*;
 pub(crate) use pickers::spotify::spotify_waiting_lines;

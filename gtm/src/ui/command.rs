@@ -348,6 +348,11 @@ impl CommandPalette {
                 keys: "",
                 hint: "preload network lists",
             },
+            Command {
+                label: "What's New",
+                keys: "",
+                hint: "whats new",
+            },
         ]
     }
 }
@@ -361,5 +366,5 @@ pub const COMMAND_GROUPS: &[(&str, usize)] = &[
     ("Playback", 14),
     ("Library & Queue", 26),
     ("View & Overlays", 15),
-    ("System", 8),
+    ("System", 9),
 ];

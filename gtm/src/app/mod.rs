@@ -37,7 +37,7 @@ pub(crate) use crossterm::event::{
     self, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEventKind,
 };
 pub(crate) use ratatui::Terminal;
-pub(crate) use ratatui::layout::Alignment;
+pub(crate) use ratatui::layout::{Alignment, Rect};
 pub(crate) use ratatui::widgets::Paragraph;
 pub(crate) use ratatui_image::picker::Picker;
 pub(crate) use ratatui_image::protocol::StatefulProtocol;
@@ -64,8 +64,8 @@ pub(crate) use crate::theme::{
 };
 pub(crate) use crate::ui;
 pub(crate) use crate::ui::{
-    CROSSFADE_DURATIONS, Command, CommandPalette, cover_provider_label, theme_mode_label,
-    use_nerd_fonts,
+    CROSSFADE_DURATIONS, ChangelogModal, Command, CommandPalette, cover_provider_label,
+    theme_mode_label, use_nerd_fonts,
 };
 pub(crate) use crate::visualizer::{AudioVisualizer, VisualizerPreset};
 pub const NUM_SETTINGS_CATEGORIES: usize = 3;
@@ -421,10 +421,12 @@ pub struct App {
     pub(crate) show_welcome: bool,
     /// Notify when a newer GitHub release is available.
     pub(crate) notify_new_release: bool,
-    /// Changelog lines shown in the welcome window.
-    pub(crate) welcome_changelog: Vec<String>,
-    pub(crate) welcome_scroll: usize,
-    pub(crate) about_scroll: usize,
+    /// The parsed latest release, shown in the what's-new modal.
+    pub(crate) changelog: ChangelogModal,
+    /// Whether the changelog modal is over the current view.
+    pub(crate) changelog_open: bool,
+    /// Latest-release version the modal was last dismissed on.
+    pub(crate) changelog_seen: Option<String>,
     /// Cover for the track the station plays next, and its protocol.
     ///
     /// Its own slot rather than the now playing pane's because that one is
@@ -1079,7 +1081,7 @@ pub(crate) fn try_open_browser(url: &str, ipc_tx: &mpsc::UnboundedSender<IpcResu
     });
 }
 
-fn load_welcome_changelog() -> Vec<String> {
+fn load_changelog() -> String {
     let candidates = [
         std::path::PathBuf::from("CHANGELOG.md"),
         std::env::current_exe()
@@ -1089,13 +1091,10 @@ fn load_welcome_changelog() -> Vec<String> {
     ];
     for p in candidates {
         if let Ok(s) = std::fs::read_to_string(&p) {
-            return s.lines().map(|l| l.to_string()).collect();
+            return s;
         }
     }
-    include_str!("../../../CHANGELOG.md")
-        .lines()
-        .map(|l| l.to_string())
-        .collect()
+    include_str!("../../../CHANGELOG.md").to_string()
 }
 
 /// Open a URL on a keypress from the welcome pane.
@@ -1260,6 +1259,29 @@ impl App {
         } else {
             self.theme.elevated_bg
         }
+    }
+
+    /// Open the changelog modal at its first entry, measured against
+    /// the current terminal size so the first scroll keys already
+    /// clamp against the wrapped rows.
+    pub(crate) fn open_changelog(&mut self) {
+        if self.changelog.entries.is_empty() {
+            return;
+        }
+        self.changelog.reset();
+        let area = Rect::new(0, 0, self.terminal_cols.max(20), self.terminal_rows.max(6));
+        self.changelog.prepare(area, &self.theme);
+        self.changelog_open = true;
+        self.mark_all_dirty();
+    }
+
+    /// Close the changelog modal and remember this release as seen,
+    /// so it does not reopen on the next launch.
+    pub(crate) fn close_changelog(&mut self) {
+        self.changelog_open = false;
+        self.changelog_seen = Some(self.changelog.version.clone());
+        save_prefs(&self.current_prefs());
+        self.mark_all_dirty();
     }
 
     /// Background for a floating notification.
@@ -1506,6 +1528,10 @@ impl App {
         }
         let keybindings = build_keybindings(&prefs.keybindings);
         let initial_cursor = state.queue_cursor;
+        let changelog = ChangelogModal::parse(&load_changelog());
+        let changelog_open = !changelog.entries.is_empty()
+            && prefs.changelog_seen.as_deref() != Some(changelog.version.as_str());
+        let changelog_seen = prefs.changelog_seen.clone();
 
         // Build the merged theme + footer preset tables (built-ins overridden
         // by user-supplied files under ~/.config/gtm/). Resolve the persisted
@@ -1558,9 +1584,9 @@ impl App {
             hero_cover_slot: FetchSlot::default(),
             show_welcome: prefs.show_welcome,
             notify_new_release: prefs.notify_new_release,
-            welcome_changelog: load_welcome_changelog(),
-            welcome_scroll: 0,
-            about_scroll: 0,
+            changelog,
+            changelog_open,
+            changelog_seen,
             resume_on_start: prefs.resume_on_start,
             preview_hover: None,
             preview_since: None,
@@ -2281,6 +2307,9 @@ impl App {
     /// the same row activates it exactly as Enter would.  Clicks outside an
     /// open picker panel close it.
     async fn handle_click(&mut self, x: u16, y: u16) {
+        if self.changelog_open {
+            return;
+        }
         let Some(zone) = self.mouse_map.hit_test(x, y) else {
             // No interactive row under the cursor.
             if self.pickers.is_open() {

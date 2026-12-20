@@ -68,8 +68,8 @@
 
 ## Download
 
-> `gtmd` (the background daemon) now lives in its own repository:
-> https://github.com/craftty-org/gtmd. Install `gtmd` separately.
+> `gtmd` (the background daemon) lives in its own repository:
+> https://github.com/craftty-org/gtmd. The install script installs `gtmd` alongside `gtm`.
 
 ```bash
 # stable (latest)
