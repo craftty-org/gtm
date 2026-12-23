@@ -55,8 +55,6 @@ pub(crate) const SYSTEM_ROWS: SettingsRows = &[
     ("Hide Footer", RowKind::Toggle),
     ("Reactive Theme", RowKind::Toggle),
     ("Reactive Intensity", RowKind::Cycle),
-    ("Visualizer", RowKind::Chooser),
-    ("Daydream", RowKind::Cycle),
     ("Footer Preset", RowKind::Chooser),
     ("Sync Covers", RowKind::Action),
     ("Sync Lyrics", RowKind::Action),
@@ -106,18 +104,16 @@ pub(crate) fn row_help(category: usize, option: usize) -> &'static str {
         (1, 0) => " Press Enter to open the theme picker.",
         (1, 1) => " Press Enter to cycle theme mode (auto/dark/light).",
         (1, 6) => " Press Enter to toggle the reactive theme.",
-        (1, 8) => " Press Enter to open the visualizer picker.",
-        (1, 9) => " Show the visualizer after this long without a keypress (off = never).",
-        (1, 10) => " Press Enter to open the footer preset picker.",
-        (1, 11) => " Download missing cover art from Deezer.",
-        (1, 12) => " Fetch and save lyrics for all tracks.",
-        (1, 13) => " Resolve and embed clean tags into files.",
-        (1, 14) => " Clear cached lyrics for all tracks.",
-        (1, 15) => " Clear the downloaded cover art cache.",
-        (1, 16) => " Press Enter to open notification settings.",
-        (1, 17) => " Show the welcome pane at launch. H on it clears this too.",
-        (1, 18) => " Notify when a newer GitHub release is available.",
-        (1, 19) => {
+        (1, 8) => " Press Enter to open the footer preset picker.",
+        (1, 9) => " Download missing cover art from Deezer.",
+        (1, 10) => " Fetch and save lyrics for all tracks.",
+        (1, 11) => " Resolve and embed clean tags into files.",
+        (1, 12) => " Clear cached lyrics for all tracks.",
+        (1, 13) => " Clear the downloaded cover art cache.",
+        (1, 14) => " Press Enter to open notification settings.",
+        (1, 15) => " Show the welcome pane at launch. H on it clears this too.",
+        (1, 16) => " Notify when a newer GitHub release is available.",
+        (1, 17) => {
             " Let the daemon resume playing when it starts. Off: the last \
 track is restored paused instead."
         }

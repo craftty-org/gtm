@@ -53,8 +53,6 @@ impl App {
                 .map(|p| p.name.to_string())
                 .unwrap_or_else(default_preset_name),
             progress_style: self.progress_style,
-            visualizer_preset: self.visualizer.preset,
-            daydream_secs: self.daydream_secs,
             extensions: self.extensions.clone(),
             time_format: self.footer_time_format.clone(),
             theme_mode: self.theme_mode.clone(),
@@ -70,6 +68,7 @@ impl App {
             footer_key_action: self.footer_key_action,
             cover_provider: self.cover_provider.clone(),
             discord_id: self.discord_id.clone(),
+            discord_show_source: self.discord_show_source,
             auto_fetch_lyrics: self.auto_fetch_lyrics,
             context_aware_eq: self.context_aware_eq,
             icon_style: self.icon_style.clone(),

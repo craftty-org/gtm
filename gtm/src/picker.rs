@@ -32,7 +32,6 @@ pub enum PickerId {
     /// which clears the saved device so the mixer uses the platform sink.
     AudioDevice,
     Crossfade,
-    VisualizerPreset,
     ProgressStyle,
     FooterPreset,
     Settings,

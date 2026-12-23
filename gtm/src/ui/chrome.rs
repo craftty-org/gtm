@@ -10,7 +10,6 @@ use crate::app::{
     LIB_SPOTIFY, LibraryFilter, PlaylistGroup, RadioLeftScope, playlist_row_label,
 };
 use crate::ui::*;
-use crate::visualizer::{AudioFrame, Frame, Visualizer, pixels_to_lines};
 
 /// Rows of cover art in the one-column bottom-pane track card.
 ///
@@ -268,23 +267,11 @@ impl Render {
         }
     }
 
-    /// Zen mode: render exactly one fullscreen surface at a time — the
-    /// now-playing surface, the lyrics, or the visualizer.
-    ///
-    /// Daydreaming borrows this path and always lands on the visualizer, which
-    /// is the surface it exists to show: nobody is watching a track list during
-    /// a preview, and showing the now-playing artwork would be indistinguishable
-    /// from Zen having opened by accident.
+    /// Zen mode: render exactly one fullscreen surface at a time.
     pub(crate) fn zen(f: &mut ratatui::Frame, area: Rect, app: &mut App) {
-        let surface = if app.daydreaming {
-            ZenSurface::Visualizer
-        } else {
-            app.zen_surface
-        };
-        match surface {
+        match app.zen_surface {
             ZenSurface::NowPlaying => Render::zen_now_playing(f, area, app),
             ZenSurface::Lyrics => Render::zen_lyrics(f, area, app),
-            ZenSurface::Visualizer => Render::zen_visualizer(f, area, app),
         }
     }
 
@@ -536,72 +523,6 @@ impl Render {
         Render::lyrics_body(f, body, app, lyrics, LyricSurface::Zen);
     }
 
-    /// Zen surface 3: the audio visualizer stretched across the full screen.
-    ///
-    /// Reached only by cycling Zen's surfaces, so there is no toggle to consult
-    /// here: asking for the surface is the whole of the request. The
-    /// `[extensions] visualizer` kill switch is honoured by the caller, which
-    /// declines to pay for the frames when it is off.
-    pub(crate) fn zen_visualizer(f: &mut ratatui::Frame, area: Rect, app: &mut App) {
-        let inner = Rect {
-            x: area.x + 1,
-            y: area.y + 1,
-            width: area.width.saturating_sub(2),
-            height: area.height.saturating_sub(2),
-        };
-        let audio = AudioFrame {
-            playing: app.state.status == PlaybackStatus::Playing,
-            dt: 0.0,
-            bands: &app.state.audio_levels,
-            wave: &app.state.wave_samples,
-            stereo: app.state.wave_stereo,
-            size: (inner.width, inner.height),
-            theme: &app.theme,
-        };
-        app.visualizer.update(&audio);
-        match app.visualizer.draw(&audio) {
-            Frame::Cells(lines) => {
-                if lines.0.is_empty() {
-                    // Nothing to draw: the model rests when playback stops.
-                    // A fullscreen surface that paints only its background
-                    // reads as a hang rather than as silence, so the surface
-                    // says the quiet in the same words the now-playing pane
-                    // uses instead of inventing a second phrase — or, as it
-                    // did, saying nothing at all.
-                    let mid = Rect {
-                        x: inner.x,
-                        y: inner.y + inner.height.saturating_sub(1) / 2,
-                        width: inner.width,
-                        height: 1,
-                    };
-                    f.render_widget(
-                        Paragraph::new(Line::from(Span::styled(
-                            "It's awfully quiet here…",
-                            Style::default().fg(app.theme.fg_dim),
-                        )))
-                        .alignment(Alignment::Center),
-                        mid,
-                    );
-                } else {
-                    f.render_widget(lines, inner);
-                }
-            }
-            Frame::Pixels(img) => {
-                f.render_widget(pixels_to_lines(&img, inner.width, inner.height), inner);
-            }
-        }
-    }
-
-    /// The rect the artwork will actually occupy inside `area`, centred.
-    ///
-    /// A protocol fits the image and never upscales it past its own pixel size,
-    /// so on a small cover the rendered block is smaller than the box it was
-    /// handed — and the protocol draws from the top-left of whatever rect it
-    /// gets. Handing it the full box therefore pinned the art to the corner:
-    /// the Zen cover sat high and left of centre, and the floating card's art
-    /// sat in the corner of a box sized for a much larger one. Asking the
-    /// protocol for the size it will use and centring that is the same
-    /// geometry for every pane.
     pub(crate) fn cover_fit(area: Rect, protocol: &StatefulProtocol) -> Rect {
         let fit = protocol.size_for(Resize::Fit(None), Size::new(area.width, area.height));
         let w = fit.width.min(area.width).max(1);
@@ -3668,12 +3589,7 @@ pub fn render(f: &mut ratatui::Frame, app: &mut App) {
     // footer. A picker still draws over it: zen is a surface, not a modal, and
     // a picker opened by an event (a link flow finishing, a track landing) was
     // otherwise invisible while still swallowing every keystroke.
-    // Daydreaming shares Zen's route — the visualizer, full screen — because
-    // that is what it is: a preview shown when nobody is driving. It is not
-    // Zen, so it never changes `app.zen` and so cannot be cycled away from; the
-    // next keypress ends it. Both yield to an open picker, which is a view the
-    // user asked for.
-    let zen = (app.zen || app.daydreaming) && !app.pickers.is_open();
+    let zen = app.zen && !app.pickers.is_open();
     // The surface fill comes first and covers every mode, so a fullscreen
     // surface cannot paint over a previous frame: ratatui does not clear
     // between frames, it diffs, and a reactive theme change only reaches the

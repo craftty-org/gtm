@@ -309,11 +309,6 @@ impl CommandPalette {
                 hint: "progress style",
             },
             Command {
-                label: "Visualizer Preset",
-                keys: "Alt+v",
-                hint: "visualizer preset",
-            },
-            Command {
                 label: "Quit",
                 keys: "q",
                 hint: "quit",

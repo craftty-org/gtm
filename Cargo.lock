@@ -1698,7 +1698,7 @@ dependencies = [
 
 [[package]]
 name = "gtm"
-version = "0.3.1"
+version = "0.3.8"
 dependencies = [
  "async-trait",
  "base64",
@@ -1748,8 +1748,8 @@ dependencies = [
 
 [[package]]
 name = "gtm-core"
-version = "0.3.0"
-source = "git+https://github.com/craftty-org/gtm-core#28e46b8dd75ee61b94f096303b7a769d2e0aa76d"
+version = "0.3.8"
+source = "git+https://github.com/craftty-org/gtm-core#a40a5beaab955f195fc0e1ab0840cde8c6ed551d"
 dependencies = [
  "async-trait",
  "base64",

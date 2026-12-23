@@ -911,8 +911,7 @@ impl App {
 
     /// Enter or leave zen, always on the now-playing surface.
     ///
-    /// That surface whatever was cycled to last: the lyrics and the visualizer
-    /// are Tab's to choose, not the key's.
+    /// That surface is whatever was cycled to last: Tab chooses it.
     pub fn toggle_zen(&mut self) {
         self.zen = !self.zen;
         if self.zen {

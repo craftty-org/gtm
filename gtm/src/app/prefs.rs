@@ -92,12 +92,6 @@ pub struct Prefs {
     #[serde(default)]
     pub(crate) progress_style: ProgressStyle,
     #[serde(default)]
-    pub(crate) visualizer_preset: VisualizerPreset,
-    /// Seconds of keyboard, paste or mouse inactivity before the visualizer
-    /// takes over the library view. Zero disables daydreaming.
-    #[serde(default = "default_daydream_secs")]
-    pub(crate) daydream_secs: u64,
-    #[serde(default)]
     pub(crate) extensions: ExtensionsConfig,
     #[serde(default = "default_time_format")]
     pub(crate) time_format: String,
@@ -125,6 +119,9 @@ pub struct Prefs {
         skip_serializing_if = "Option::is_none"
     )]
     pub(crate) discord_id: Option<String>,
+    /// Show playback source in Discord Rich Presence.
+    #[serde(default)]
+    pub(crate) discord_show_source: bool,
     #[serde(default = "default_fetch_lyrics")]
     pub(crate) auto_fetch_lyrics: bool,
     /// Context-aware EQ: on a track change, switch the equalizer to the preset
@@ -191,16 +188,6 @@ pub(crate) fn default_true() -> bool {
 
 pub(crate) fn default_cover_provider() -> String {
     "auto".into()
-}
-
-/// Seconds of inactivity before the visualizer takes over. Zero, by default:
-/// a preview nobody asked for is the wrong first impression, so daydreaming is
-/// something a user turns on (the System row steps to it) rather than
-/// something the TUI does to them.
-pub(crate) const DEFAULT_DAYDREAM_SECS: u64 = 0;
-
-pub(crate) fn default_daydream_secs() -> u64 {
-    DEFAULT_DAYDREAM_SECS
 }
 
 /// Keystroke settle time before a provider search fires. Short enough to feel
@@ -306,8 +293,6 @@ impl Default for Prefs {
             reactive_palette: None,
             footer_preset_name: default_preset_name(),
             progress_style: ProgressStyle::default(),
-            visualizer_preset: VisualizerPreset::default(),
-            daydream_secs: DEFAULT_DAYDREAM_SECS,
             extensions: ExtensionsConfig::default(),
             time_format: default_time_format(),
             theme_mode: default_theme_mode(),
@@ -317,6 +302,7 @@ impl Default for Prefs {
             footer_key_action: FooterKeyAction::default(),
             cover_provider: default_cover_provider(),
             discord_id: None,
+            discord_show_source: false,
             auto_fetch_lyrics: default_fetch_lyrics(),
             context_aware_eq: false,
             icon_style: default_icon_style(),
@@ -344,24 +330,5 @@ pub(crate) fn load_prefs() -> Prefs {
 pub(crate) fn save_prefs(prefs: &Prefs) {
     if let Ok(s) = toml::to_string(prefs) {
         let _ = std::fs::write(prefs_path(), s);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Daydreaming is opt-in, from the default and from a config written
-    /// before the field existed.
-    ///
-    /// A missing `daydream_secs` resolves through `default_daydream_secs`, so
-    /// both paths have to land on Off — the takeover is a thing a user turns
-    /// on, not the first impression of a fresh install.
-    #[test]
-    fn daydreaming_is_off_by_default() {
-        assert_eq!(default_daydream_secs(), 0);
-        assert_eq!(Prefs::default().daydream_secs, 0);
-        let legacy: Prefs = toml::from_str("").expect("every field has a serde default");
-        assert_eq!(legacy.daydream_secs, 0);
     }
 }

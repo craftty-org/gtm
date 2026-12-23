@@ -19,12 +19,8 @@ impl Pickers {
         // surface that so users can tell a nightly build from a release.
         let nightly = version.contains("+nightly");
 
-        // The same oversized mark as the welcome. It replaced the visualizer,
-        // which was decoration that either moved with nothing playing or
-        // vanished when nothing was: eight rows of name is always the name.
-        // Half-height when the pane is too short for the full one, so the text
-        // under the mark is never the thing that gets pushed off the bottom to
-        // make room for the logo.
+        // Oversized mark. Half-height when the pane is too short for the full
+        // one, so the text under the mark is never pushed off the bottom.
         const FULL: crate::ui::bigtext::PixelSize = crate::ui::bigtext::PixelSize::Full;
         const HALF: crate::ui::bigtext::PixelSize = crate::ui::bigtext::PixelSize::HalfHeight;
         let text_rows: u16 = 7;

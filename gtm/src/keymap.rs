@@ -41,8 +41,8 @@ pub enum KeyboardAction {
     Stop,
     VolumeUp,
     VolumeDown,
-    /// Fullscreen "Zen mode" showing one of the enlarged-cover + progress,
-    /// lyrics, or visualizer surfaces at a time (`z`).
+    /// Fullscreen "Zen mode" showing one of the enlarged-cover + progress
+    /// or lyrics surfaces at a time (`z`).
     ToggleZen,
     SeekForward,
     SeekBackward,
@@ -366,11 +366,6 @@ pub fn default_keybindings() -> Keybindings {
                 NORMAL
             ),
             b!(
-                KeyEvent::new(KeyCode::Char('v'), KeyModifiers::ALT),
-                KeyboardAction::OpenOverlay(PickerId::VisualizerPreset),
-                NORMAL
-            ),
-            b!(
                 KeyEvent::new(KeyCode::Char('s'), KeyModifiers::ALT),
                 KeyboardAction::OpenOverlay(PickerId::SpotifySearch),
                 NORMAL
@@ -431,18 +426,6 @@ pub fn default_keybindings() -> Keybindings {
                 KeyboardAction::CycleSort,
                 LIST
             ),
-            b!(
-                KeyEvent::new(KeyCode::Char('j'), KeyModifiers::CONTROL),
-                KeyboardAction::QueueMoveDown,
-                LIST_ONLY
-            ),
-            b!(
-                KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL),
-                KeyboardAction::QueueMoveUp,
-                LIST_ONLY
-            ),
-            b!(KeyCode::Enter, KeyboardAction::QueueMoveConfirm, LIST_ONLY),
-            b!(KeyCode::Esc, KeyboardAction::QueueMoveCancel, LIST_ONLY),
         ],
     }
 }
@@ -637,7 +620,6 @@ impl KeyboardAction {
             "open_eq" | "open_equalizer" | "equalizer" => {
                 KeyboardAction::OpenOverlay(PickerId::Equalizer)
             }
-            "open_visualizer_preset" => KeyboardAction::OpenOverlay(PickerId::VisualizerPreset),
             "open_about" | "about" => KeyboardAction::OpenOverlay(PickerId::About),
             "open_sleep_timer" | "sleep_timer" => KeyboardAction::OpenOverlay(PickerId::SleepTimer),
             "open_command_palette" | "commands" => {

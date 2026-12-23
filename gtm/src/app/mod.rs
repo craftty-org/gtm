@@ -67,7 +67,6 @@ pub(crate) use crate::ui::{
     CROSSFADE_DURATIONS, ChangelogModal, Command, CommandPalette, cover_provider_label,
     theme_mode_label, use_nerd_fonts,
 };
-pub(crate) use crate::visualizer::{AudioVisualizer, VisualizerPreset};
 pub const NUM_SETTINGS_CATEGORIES: usize = 3;
 /// Covers held by the client, shared by chart rows and library previews.
 /// Bounded because "All Tracks" is a union of whole playlists.
@@ -402,17 +401,8 @@ pub struct App {
     /// Set by a terminal resize, cleared by the frame that draws at the new
     /// size. The next draw has to start from an empty buffer.
     pub(crate) resized: bool,
-    /// When the user last pressed a key, pasted, or clicked. The idle clock
-    /// behind daydreaming; daemon traffic deliberately does not touch it.
+    /// When the user last pressed a key, pasted, or clicked.
     pub(crate) last_input: std::time::Instant,
-    /// True while the TUI has been idle long enough to daydream, i.e. to show
-    /// the visualizer over the library view.
-    pub daydreaming: bool,
-    /// Seconds of inactivity before daydreaming starts. A preview is the wrong
-    /// answer to "what is playing": it covers the library and the now-playing
-    /// pane, both of which name the track, and it has no controls. A minute is
-    /// long enough to be an absence rather than a pause.
-    pub(crate) daydream_secs: u64,
     /// How long the cursor rests on a radio or chart row before its sound
     /// preview starts. Zero disables the preview.
     pub(crate) preview_delay_secs: u64,
@@ -548,6 +538,8 @@ pub struct App {
     /// On-disk cover cache budget in MiB, pushed to the daemon on change.
     /// Discord application id for Rich Presence; the Setup chooser edits it.
     pub discord_id: Option<String>,
+    /// Show playback source in Discord Rich Presence.
+    pub discord_show_source: bool,
     /// Last reported cover cache disk usage in bytes.
     pub cover_cache_bytes: u64,
     /// Whether to automatically fetch lyrics on track change
@@ -684,7 +676,6 @@ pub struct App {
     pub(crate) last_event_time: std::time::Instant,
     pub multiselect_mode: bool,
     pub progress_style: ProgressStyle,
-    pub visualizer: AudioVisualizer,
     /// Config-driven component registry (`[extensions]` in the TUI config).
     pub extensions: ExtensionsConfig,
     /// Stable selection keys (library file path / chart URI) of the rows
@@ -761,7 +752,7 @@ pub struct App {
     pub artist_cover_stateful: Option<StatefulProtocol>,
     pub(crate) artist_slot: FetchSlot<String>,
     pub lyrics: LyricsView,
-    /// Zen-mode flag: fullscreen now-playing / visualizer surfaces.
+    /// Zen-mode flag: fullscreen now-playing / lyrics surfaces.
     pub zen: bool,
     /// The active Zen-mode surface (only one is rendered at a time).
     pub zen_surface: ZenSurface,
@@ -1571,8 +1562,6 @@ impl App {
             cursor_blink: true,
             resized: false,
             last_input: std::time::Instant::now(),
-            daydreaming: false,
-            daydream_secs: DEFAULT_DAYDREAM_SECS,
             preview_delay_secs: default_preview_delay_secs(),
             up_next_cover: None,
             up_next_cover_stateful: None,
@@ -1688,6 +1677,7 @@ impl App {
             audio_devices: Vec::new(),
             cover_provider: prefs.cover_provider.clone(),
             discord_id: prefs.discord_id.clone(),
+            discord_show_source: prefs.discord_show_source,
             cover_cache_bytes: 0,
             auto_fetch_lyrics: prefs.auto_fetch_lyrics,
             context_aware_eq: prefs.context_aware_eq,
@@ -1778,11 +1768,6 @@ impl App {
             last_event_time: std::time::Instant::now(),
             multiselect_mode: false,
             progress_style: prefs.progress_style,
-            visualizer: {
-                let mut v = AudioVisualizer::new();
-                v.preset = prefs.visualizer_preset;
-                v
-            },
             extensions: prefs.extensions.clone(),
             selected_keys: std::collections::HashSet::new(),
             pending_motion: None,
@@ -1920,13 +1905,7 @@ impl App {
     fn zen_key(&mut self, key: event::KeyEvent) {
         match key.code {
             event::KeyCode::Esc | event::KeyCode::Char('q') => {
-                // Both, not just `zen`. The fullscreen view is `zen ||
-                // daydreaming`, so clearing one of them can leave the other up
-                // -- and the idle timer would clear `daydreaming` a frame later
-                // anyway, so leaving it to that made the exit depend on when
-                // the next tick happened to run.
                 self.zen = false;
-                self.daydreaming = false;
                 // Rebuild the cover protocol for the normal layout.
                 if self.np_cover.image.is_some() {
                     self.cover_sync();
@@ -2202,7 +2181,6 @@ impl App {
             // Read-only: nothing to select, so no cursor to move.
             PickerId::TrackInfo => 0,
             PickerId::EqualizerMixer => 0,
-            PickerId::VisualizerPreset => VisualizerPreset::all().len().saturating_sub(1),
             PickerId::ProgressStyle => ProgressStyle::all().len().saturating_sub(1),
             PickerId::FooterPreset => self.footer_presets.len().saturating_sub(1),
             PickerId::Notifications => self.notification_history.len().saturating_sub(1),
@@ -2253,7 +2231,6 @@ impl App {
             PickerId::Crossfade => 6,
             PickerId::TrackInfo => 0,
             PickerId::EqualizerMixer => 0,
-            PickerId::VisualizerPreset => VisualizerPreset::all().len(),
             PickerId::ProgressStyle => ProgressStyle::all().len(),
             PickerId::FooterPreset => self.footer_presets.len(),
             PickerId::Notifications => self.notification_history.len(),
@@ -2352,11 +2329,8 @@ impl App {
     /// Handle a single terminal event. Returns false when the app should quit.
     ///
     /// Every user action passes through here, which is what makes it the one
-    /// place the idle clock can be stamped: three separate arms would each have
-    /// to remember, and the first one added later would be the one that broke
-    /// daydreaming. Daemon events deliberately do not count — playback advances
-    /// on its own, and a client that never stops receiving them would never
-    /// go idle.
+    /// place the idle clock can be stamped. Daemon events deliberately do not
+    /// count — playback advances on its own.
     async fn handle_terminal_event(&mut self, event: event::Event) -> bool {
         match event {
             event::Event::Key(key) => {

@@ -18,11 +18,8 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profil
 export PATH="$HOME/.cargo/bin:$PATH"
 
 cargo build --release -p gtm --features mpris
-cargo build --release -p gtmd --features mpris,youtube
 
 ./scripts/build/manpages.sh artifacts
-cargo build --release -p gtm --features mpris
-cargo build --release -p gtmd --features mpris,youtube --quiet
 ./scripts/build/completions.sh "$(pwd)/artifacts"
 
 root="gtm-${platform}"
@@ -30,10 +27,8 @@ mkdir -p release-assets \
   "$root/bin" "$root/man/man1" "$root/completions" \
   "$root/systemd" "$root/desktop" "$root/icons"
 cp target/release/gtm "$root/bin/"
-cp target/release/gtmd "$root/bin/"
 cp artifacts/man/*.1 "$root/man/man1/"
 cp artifacts/completions/* "$root/completions/"
-cp dist/gtmd.service "$root/systemd/"
 cp dist/gtm.desktop "$root/desktop/"
 cp assets/gtm.svg "$root/icons/"
 cp LICENSE "$root/"

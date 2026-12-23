@@ -4,9 +4,9 @@
 //
 // This is free software released under the GPL-3.0 license.
 
-pub use gtm_core::{audio, mpris, shared};
-#[cfg(any(test, feature = "test-support"))]
-pub use gtm_core::dst;
+#[cfg(feature = "mpris")]
+pub use gtm_core::mpris;
+pub use gtm_core::{audio, shared};
 
 pub mod app;
 pub mod cli;
@@ -23,4 +23,3 @@ pub mod reactive;
 pub mod resume;
 pub mod theme;
 pub mod ui;
-pub mod visualizer;

@@ -27,7 +27,7 @@ impl Pickers {
             RadioSection::Root => (
                 " Radio ".to_string(),
                 app.radio.top_pending || app.radio.cliamp_pending || app.radio.browse_pending,
-                "no stations yet \u{2014} press r to refresh",
+                "no stations yet \u{2014} press Ctrl+R to refresh",
             ),
             RadioSection::Stations => (
                 format!(" Radio: {} ", app.radio.browse_topic),

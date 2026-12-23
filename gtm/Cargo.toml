@@ -27,7 +27,7 @@ debug-fail = ["gtm-core/debug-fail", "dep:rustc-hash"]
 test-support = ["gtm-core/test-support"]
 
 [dependencies]
-gtm-core = { git = "https://github.com/craftty-org/gtm-core" }
+gtm-core = { git = "https://github.com/craftty-org/gtm-core", version = "0.3.8" }
 # `unstable-rendered-line-info` gates `Paragraph::line_count`, which the lyrics
 # pane needs: row offsets for the scroll and the highlight have to agree with
 # what ratatui's wrapper actually renders, and only ratatui knows that.

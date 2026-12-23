@@ -237,6 +237,7 @@ impl Pickers {
 
         let draft = app.setup.discord_input.clone();
         let active = app.discord_id.as_deref().unwrap_or("not set");
+        let show_source = if app.discord_show_source { "on" } else { "off" };
         let lines = vec![
             Line::from(vec![
                 Span::styled("  Application id: ", Style::default().fg(app.theme.fg_dim)),
@@ -253,6 +254,10 @@ impl Pickers {
             ]),
             Line::from(Span::styled(
                 format!("  Currently: {active}"),
+                Style::default().fg(app.theme.fg_dim),
+            )),
+            Line::from(Span::styled(
+                format!("  Show playback source: {show_source} (Ctrl+P)"),
                 Style::default().fg(app.theme.fg_dim),
             )),
             Line::from(""),

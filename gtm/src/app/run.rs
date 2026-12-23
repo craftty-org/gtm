@@ -73,7 +73,7 @@ impl App {
 
     /// Check if config.toml was modified since last load; if so, re-parse
     /// and apply hot-reloadable settings (theme, transparent_bg,
-    /// progress_style, visualizer_preset, keybindings).
+    /// progress_style, keybindings).
     pub(crate) fn check_config_reload(&mut self) {
         let path = prefs_path();
         let mtime = match std::fs::metadata(&path).and_then(|m| m.modified()) {
@@ -116,9 +116,6 @@ impl App {
             .min(self.footer_presets.len().saturating_sub(1));
         self.footer_preset = footer_preset;
 
-        // Visualizer preset
-        self.visualizer.preset = prefs.visualizer_preset;
-        self.daydream_secs = prefs.daydream_secs;
         self.preview_delay_secs = prefs.preview_delay_secs;
 
         // Footer time format
@@ -157,24 +154,6 @@ impl App {
         {
             self.library_category = first;
         }
-    }
-
-    /// Open the visualizer preset picker, refusing when the visualizer
-    /// extension is disabled. Shared by the palette entry and keybindings.
-    pub(crate) fn open_visualizer_picker(&mut self) {
-        if self.extensions.is_disabled(ExtensionId::Visualizer) {
-            self.notify(
-                format!(
-                    "{} is an optional extension (disabled)",
-                    ExtensionId::Visualizer.label()
-                ),
-                NotificationKind::Info,
-            );
-            return;
-        }
-        self.pickers.open(PickerId::VisualizerPreset);
-        self.dismiss_track_popup();
-        self.on_picker_opened(PickerId::VisualizerPreset);
     }
 
     /// Open the notification settings overlay, refusing when the overlay
@@ -650,20 +629,7 @@ impl App {
                 if matches!(ev, DaemonEvent::SleepTimerExpired) {
                     had_sleep_expired = true;
                 }
-                // The visualizer is a configurable extension: when disabled
-                // the spectrum + waveform streams are zeroed on the client so
-                // the IPC pipe is effectively idle from the app's perspective.
-                if self.extensions.is_disabled(ExtensionId::Visualizer)
-                    && matches!(
-                        ev,
-                        DaemonEvent::SpectrumChanged { .. } | DaemonEvent::WaveformChanged { .. }
-                    )
-                {
-                    self.state.audio_levels.clear();
-                    self.state.wave_samples.clear();
-                } else {
-                    self.state.apply_event(&ev);
-                }
+                self.state.apply_event(&ev);
                 // The daemon finished an OAuth link flow: pull the fresh
                 // status + playlists so they appear without a restart.
                 if matches!(ev, DaemonEvent::SpotifyStatusChanged) {
@@ -2368,13 +2334,6 @@ impl App {
             }
 
             let playing = self.state.status == PlaybackStatus::Playing;
-            // The visualizer animates continuously, idle wave included, so the
-            // surfaces that draw it are worth a frame every tick even while the
-            // position is unchanged. It is not always on: Zen only when its
-            // surface is selected, and daydreaming only once the TUI has gone
-            // quiet. The `[extensions]` switch zeroes the streams outright.
-            let animating = !self.extensions.is_disabled(ExtensionId::Visualizer)
-                && (self.daydreaming || (self.zen && self.zen_surface == ZenSurface::Visualizer));
             // The welcome is the one screen with something moving on it that
             // nothing else drives: the provider marquee and the wordmark's
             // hueshift. Neither sets `data_dirty`, and the idle floor is one
@@ -2382,7 +2341,7 @@ impl App {
             // while the scroll clock moved one cell every third iteration --
             // which is why it read as frozen rather than as slow. A screen
             // that is animating has to be redrawn every tick, or it is not.
-            let animating_surface = animating || self.onboard;
+            let animating_surface = self.onboard;
             // Zen must repaint every frame with no skipping: skipping every other
             // frame while playing produces visible tearing on the animated
             // surfaces and lets stale cells show through when the theme/reactive
@@ -2406,29 +2365,6 @@ impl App {
             self.metadata.cover_dirty = false;
             self.last_display_position = self.display_position;
             self.data_dirty = false;
-
-            // Daydreaming: after this long with no key, paste or click, the
-            // visualizer takes over the library view. Suppressed while a picker
-            // is open or Zen is up — those are deliberate views of the user's
-            // own choosing, and something they are actively looking at, and
-            // daydreaming must not overwrite either. Cleared the instant
-            // anything is touched again, so it never lingers behind a keypress.
-            //
-            // Two more gates than "long enough". `daydream_secs == 0` is the
-            // Off row of the System settings, and `idle >= 0` is always true —
-            // without the explicit check, Off meant *constant* daydreaming.
-            // And the takeover is the visualizer's, so it only happens when
-            // the visualizer has something to draw: with playback stopped the
-            // model rests within seconds and draws an empty pane, which was a
-            // full-screen blank wherever it fired.
-            let idle = self.last_input.elapsed();
-            self.daydreaming = self.daydream_secs > 0
-                && idle >= Duration::from_secs(self.daydream_secs)
-                && playing
-                && !self.zen
-                && !self.pickers.is_open()
-                && !self.changelog_open
-                && self.extensions.is_enabled(ExtensionId::Visualizer);
 
             // A resize forces a frame even when nothing else is dirty: the
             // layout is all size-derived, so a pane that did not redraw would

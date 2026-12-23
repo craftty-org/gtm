@@ -4,7 +4,6 @@ use crate::app::*;
 /// keybindings/palette entries whose surface was moved out of core.
 pub(crate) fn overlay_extension(id: PickerId) -> Option<ExtensionId> {
     Some(match id {
-        PickerId::VisualizerPreset => ExtensionId::Visualizer,
         PickerId::Notifications => ExtensionId::FloatingNotifications,
         PickerId::NotificationSettings => ExtensionId::NotificationOverlay,
         _ => return None,
@@ -408,15 +407,7 @@ impl App {
                 // keybinding works as it does everywhere else, so the queue,
                 // search, the command palette and the transport are all
                 // reachable from a fullscreen view.
-                //
-                // Daydreaming counts as Zen here for the same reason it counts
-                // as Zen to draw: it puts the visualizer up full screen. Testing
-                // `self.zen` alone let `q` fall through to the global quit
-                // while a daydream was up, so leaving one killed the TUI rather
-                // than leaving it -- and the renderer and the key handler were
-                // disagreeing about which views were fullscreen, which is how
-                // that happened.
-                if (self.zen || self.daydreaming) && self.zen_owns(key) {
+                if self.zen && self.zen_owns(key) {
                     self.zen_key(key);
                     return true;
                 }
@@ -1895,7 +1886,7 @@ impl App {
                             self.fetch_metadata_cover();
                         }
                     }
-                    // Queue move actions: only handled in picker mode
+                    // Queue move is handled by raw keys in picker mode.
                     Some(KeyboardAction::QueueMoveUp)
                     | Some(KeyboardAction::QueueMoveDown)
                     | Some(KeyboardAction::QueueMoveConfirm)
@@ -2646,7 +2637,27 @@ impl App {
             Some(PickerId::DiscordSetup)
         ) {
             match key.code {
-                KeyCode::Char(c) if !c.is_control() && self.setup.discord_input.len() < 32 => {
+                KeyCode::Char('p') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    self.discord_show_source = !self.discord_show_source;
+                    save_prefs(&self.current_prefs());
+                    let msg = if self.discord_show_source {
+                        "Discord presence: show playback source"
+                    } else {
+                        "Discord presence: hide playback source"
+                    };
+                    self.notify_typed(
+                        "System",
+                        msg.to_string(),
+                        NotificationKind::Info,
+                        false,
+                        NotifType::System,
+                    );
+                }
+                KeyCode::Char(c)
+                    if !key.modifiers.contains(KeyModifiers::CONTROL)
+                        && !key.modifiers.contains(KeyModifiers::ALT)
+                        && self.setup.discord_input.len() < 32 =>
+                {
                     self.setup.discord_input.push(c);
                 }
                 KeyCode::Backspace => {
@@ -3067,10 +3078,10 @@ impl App {
         // ─── Unified Radio picker (Alt+R) ───
         // One picker over the merged root list (Saved / Top / Tags /
         // Countries) with drill-down into tag/country stations and a
-        // filterable search box. `[` and `]` cycle the filter field, 's' saves a
-        // directory station, 'x' removes a saved station, 'r' refreshes the
-        // current section, Esc pops drill-downs back to root (handled in
-        // handle_key).
+        // filterable search box. Tab cycles the filter field, Ctrl+S saves a
+        // directory station, Ctrl+X removes a saved station, Ctrl+R refreshes
+        // the current section. Letters type into the query; arrows navigate.
+        // Esc pops drill-downs back to root (handled in handle_key).
         if matches!(self.pickers.top().map(|o| o.id), Some(PickerId::Radio)) {
             match key.code {
                 KeyCode::Tab => {
@@ -3079,7 +3090,7 @@ impl App {
                 KeyCode::Enter => {
                     self.radio_enter();
                 }
-                KeyCode::Char('s') => {
+                KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                     let picks = self.radio_picks();
                     let sel = self.pickers.top().map_or(0, |o| o.selected);
                     let station = match picks.get(sel) {
@@ -3095,7 +3106,7 @@ impl App {
                         self.save_custom_station(&station);
                     }
                 }
-                KeyCode::Char('x') => {
+                KeyCode::Char('x') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                     let picks = self.radio_picks();
                     let sel = self.pickers.top().map_or(0, |o| o.selected);
                     if let Some(RadioPick::Custom(i)) = picks.get(sel)
@@ -3122,11 +3133,13 @@ impl App {
                         });
                     }
                 }
-                KeyCode::Char('r') => {
+                KeyCode::Char('r') if key.modifiers.contains(KeyModifiers::CONTROL) => {
                     self.refresh_radio_section();
                 }
                 KeyCode::Char(c) => {
-                    if !c.is_control()
+                    if !key.modifiers.contains(KeyModifiers::CONTROL)
+                        && !key.modifiers.contains(KeyModifiers::ALT)
+                        && !c.is_control()
                         && let Some(top) = self.pickers.top_mut()
                     {
                         top.query.push(c);
@@ -3636,19 +3649,6 @@ impl App {
                             }
                             self.pickers.close_top();
                         }
-                        PickerId::VisualizerPreset => {
-                            let presets = VisualizerPreset::all();
-                            if let Some(top) = self.pickers.top() {
-                                let idx = top.selected.min(presets.len() - 1);
-                                self.visualizer.preset = presets[idx];
-                                save_prefs(&self.current_prefs());
-                                self.footer_notification = Some((
-                                    format!("Visualizer: {}", self.visualizer.preset.name()),
-                                    std::time::Instant::now() + std::time::Duration::from_secs(2),
-                                ));
-                            }
-                            self.pickers.close_top();
-                        }
                         PickerId::AudioDevice => {
                             let index = self.pickers.top().map_or(0, |t| t.selected);
                             self.apply_audio_device(index);
@@ -3881,8 +3881,6 @@ impl App {
                                     self.send_high(TuiCommand::FetchLyrics);
                                 } else if action == "progress style" {
                                     self.pickers.open(PickerId::ProgressStyle);
-                                } else if action == "visualizer preset" {
-                                    self.open_visualizer_picker();
                                 } else if action == "stop" {
                                     self.send_high(TuiCommand::Stop);
                                 } else if action == "seek forward" {
@@ -4711,11 +4709,6 @@ impl App {
     pub(crate) fn apply_preset_preview(&mut self) {
         if let Some(top) = self.pickers.top() {
             match top.id {
-                PickerId::VisualizerPreset => {
-                    let presets = VisualizerPreset::all();
-                    let idx = top.selected.min(presets.len() - 1);
-                    self.visualizer.preset = presets[idx];
-                }
                 PickerId::ProgressStyle => {
                     let styles = ProgressStyle::all();
                     let idx = top.selected.min(styles.len() - 1);

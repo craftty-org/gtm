@@ -783,23 +783,19 @@ pub enum ZenSurface {
     /// Full-screen lyrics for the track on air, sharing the body rendering of
     /// the normal lyrics pane.
     Lyrics,
-    /// Full-screen audio visualizer.
-    Visualizer,
 }
 
 impl ZenSurface {
     pub(crate) fn next(self) -> ZenSurface {
         match self {
             ZenSurface::NowPlaying => ZenSurface::Lyrics,
-            ZenSurface::Lyrics => ZenSurface::Visualizer,
-            ZenSurface::Visualizer => ZenSurface::NowPlaying,
+            ZenSurface::Lyrics => ZenSurface::NowPlaying,
         }
     }
 
     pub(crate) fn prev(self) -> ZenSurface {
         match self {
-            ZenSurface::NowPlaying => ZenSurface::Visualizer,
-            ZenSurface::Visualizer => ZenSurface::Lyrics,
+            ZenSurface::NowPlaying => ZenSurface::Lyrics,
             ZenSurface::Lyrics => ZenSurface::NowPlaying,
         }
     }
